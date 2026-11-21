@@ -1,0 +1,97 @@
+import { useState } from "react";
+import { METRICS } from "../api.js";
+import FeedbackControl from "./FeedbackControl.jsx";
+
+const FIX_LABELS = {
+  "tee height": "Tee height",
+  "ball position": "Ball position",
+  "dynamic loft": "Dynamic loft",
+  "club path": "Club path",
+  grip: "Grip",
+  tempo: "Tempo",
+};
+
+export default function ShotCard({ shot, onFeedback }) {
+  const { analysis, status, error, shot: numbers } = shot;
+  const measured = METRICS.filter(({ key }) => numbers[key] !== null && numbers[key] !== undefined);
+
+  return (
+    <article className={`shot-card shot-${status}`}>
+      <header className="shot-head">
+        <div className="shot-title">
+          <span className="club-chip">{shot.club}</span>
+          <span className="muted small">
+            {shot.device} · {formatTime(shot.received_at)}
+          </span>
+        </div>
+        <StatusBadge status={status} />
+      </header>
+
+      {status === "analyzing" && (
+        <div className="analyzing">
+          <span className="spinner" aria-hidden="true" />
+          Coach is reviewing this shot…
+        </div>
+      )}
+
+      {status === "error" && (
+        <div className="alert" role="alert">
+          <strong>Coaching failed.</strong> {error}
+        </div>
+      )}
+
+      {analysis && (
+        <div className="coaching">
+          <h3 className={analysis.good_range ? "fault good" : "fault"}>{analysis.fault}</h3>
+          <p className="cause">{analysis.cause}</p>
+
+          <div className="fix">
+            <span className="fix-tag">{FIX_LABELS[analysis.fix_type] || analysis.fix_type}</span>
+            <p>{analysis.fix}</p>
+          </div>
+
+          {analysis.good_range && analysis.next_gain && (
+            <p className="next-gain">
+              <strong>Next marginal gain:</strong> {analysis.next_gain}
+            </p>
+          )}
+        </div>
+      )}
+
+      {measured.length > 0 && (
+        <dl className="metrics">
+          {measured.map(({ key, label, unit }) => (
+            <div className="metric" key={key}>
+              <dt>{label}</dt>
+              <dd>
+                {numbers[key]}
+                <span className="unit">{unit}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {analysis && (
+        <FeedbackControl
+          key={shot.id}
+          saved={shot.feedback}
+          onSave={(feedback) => onFeedback(shot.id, feedback)}
+        />
+      )}
+    </article>
+  );
+}
+
+function StatusBadge({ status }) {
+  const labels = { analyzing: "Analyzing", complete: "Coached", error: "Error" };
+  return <span className={`status-badge status-${status}`}>{labels[status] || status}</span>;
+}
+
+function formatTime(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}

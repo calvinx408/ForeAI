@@ -1,0 +1,140 @@
+import { useId, useState } from "react";
+
+// Reason labels must match FEEDBACK_REASONS in app.py.
+const REASONS = [
+  ["fault_wrong", "The fault is wrong"],
+  ["cause_unclear", "The cause doesn't fit my swing"],
+  ["fix_unclear", "The fix is unclear or hard to do"],
+  ["other", "Something else"],
+];
+const NOTE_LIMIT = 500;
+
+export default function FeedbackControl({ saved, onSave }) {
+  const noteId = useId();
+  const [editing, setEditing] = useState(!saved);
+  const [helpful, setHelpful] = useState(saved ? saved.helpful : null);
+  const [reasons, setReasons] = useState(saved?.reasons ?? []);
+  const [note, setNote] = useState(saved?.note ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(feedback) {
+    setBusy(true);
+    setError("");
+    try {
+      await onSave(feedback);
+      setEditing(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function chooseHelpful() {
+    setHelpful(true);
+    save({ helpful: true, reasons: [], note: "" });
+  }
+
+  function chooseNotHelpful() {
+    setHelpful(false);
+  }
+
+  function toggleReason(key) {
+    setReasons((current) =>
+      current.includes(key) ? current.filter((item) => item !== key) : [...current, key]
+    );
+  }
+
+  if (!editing && saved) {
+    return (
+      <div className="feedback feedback-saved">
+        <span className="feedback-result">
+          {saved.helpful ? "You marked this helpful." : "You marked this not helpful."}
+          {!saved.helpful && saved.reasons.length > 0 && (
+            <span className="muted">
+              {" "}
+              {saved.reasons.map((key) => REASONS.find(([k]) => k === key)?.[1]).join(" · ")}
+            </span>
+          )}
+          {!saved.helpful && saved.note && <span className="muted"> “{saved.note}”</span>}
+        </span>
+        <button type="button" className="link-button" onClick={() => setEditing(true)}>
+          Change
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="feedback">
+      <div className="feedback-question">
+        <span>Was this coaching useful?</span>
+        <div className="feedback-buttons">
+          <button
+            type="button"
+            className={`vote vote-up ${helpful === true ? "is-selected" : ""}`}
+            onClick={chooseHelpful}
+            disabled={busy}
+            aria-pressed={helpful === true}
+          >
+            Yes
+          </button>
+          <button
+            type="button"
+            className={`vote vote-down ${helpful === false ? "is-selected" : ""}`}
+            onClick={chooseNotHelpful}
+            disabled={busy}
+            aria-pressed={helpful === false}
+          >
+            Not really
+          </button>
+        </div>
+      </div>
+
+      {helpful === false && (
+        <div className="feedback-details">
+          <p className="muted small">What was off? Pick any that apply.</p>
+          <div className="chips" role="group" aria-label="Reasons">
+            {REASONS.map(([key, label]) => (
+              <button
+                type="button"
+                key={key}
+                className={`chip ${reasons.includes(key) ? "is-on" : ""}`}
+                aria-pressed={reasons.includes(key)}
+                onClick={() => toggleReason(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="sr-only" htmlFor={noteId}>
+            Optional note
+          </label>
+          <textarea
+            id={noteId}
+            className="note"
+            rows={2}
+            maxLength={NOTE_LIMIT}
+            placeholder="Optional: what did the shot actually feel like?"
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+          />
+          <div className="feedback-actions">
+            <span className="muted small">{note.length}/{NOTE_LIMIT}</span>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() => save({ helpful: false, reasons, note })}
+            >
+              {busy ? "Saving…" : "Send feedback"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {error && <p className="alert small" role="alert">{error}</p>}
+    </div>
+  );
+}
