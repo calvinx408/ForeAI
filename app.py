@@ -29,6 +29,9 @@ FEEDBACK_REASONS = {
     "other": "Something else",
 }
 SHOT_FEEDBACK_PATH = re.compile(r"/api/shots/([0-9a-f-]{36})/feedback")
+SHOT_ASK_PATH = re.compile(r"/api/shots/([0-9a-f-]{36})/ask")
+MAX_QUESTION = 500
+MAX_HISTORY_TURNS = 6
 ASSET_CONTENT_TYPES = {
     ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -83,6 +86,8 @@ COACHING_SCHEMA = {
 
 SYSTEM_PROMPT = """You are a practical golf swing coach for a mid-handicap golfer. Analyze only the supplied launch-monitor measurements. Assume ball and club speed are mph, carry is yards, spin is rpm, and angles are degrees unless the input says otherwise. For a driver, ball speed 140-160, launch 10-17, total spin 1800-3000, dynamic loft 12-20, angle of attack 0-5, and face-to-path within +/-2 are broadly serviceable; do not call an in-range value a fault by itself, and 2500 rpm is not high driver spin. Judge the measurements together. For other clubs, use club-appropriate ranges and do not compare iron spin to driver spin. Identify the single biggest fault limiting distance or accuracy, ranked by likely impact on score. Explain one likely swing cause in one or two short, plain-language sentences; do not offer alternative causes. Give exactly one swing change, with no alternatives, lists, or "or". Write the fix for a new golfer who has never heard of the terms: first name the one action in plain words, then give two or three short, practical cues they can try on the range (what to do with their hands, stance, ball position, or body, and what they should feel or see when it works). Use everyday comparisons where helpful. Do not state a number of degrees or inches as the instruction itself; describe the physical change instead. Choose its fix_type from tee height, ball position, dynamic loft, club path, grip, or tempo, and make the fix match that category. Avoid jargon; define any unavoidable term. When using "dynamic loft", explain it as the loft the clubface presents at impact. When using "angle of attack", explain whether the clubhead is moving up or down. Face-to-path describes the face relative to the swing path; by itself it does not reveal the face-to-target angle or the path direction. Face-to-path and spin axis mainly describe curve, not total spin. Do not blame high total spin on face-to-path, and do not recommend club path to reduce total spin; for a spin-related distance fault, consider dynamic loft, tee height, or ball position. Never invent missing measurements, strike location, or certainty beyond the data. Launch data does not directly measure ball position or strike location; describe either only as a possible cause, never as a known fact. If values are already in a good range for the stated club, set good_range true, make fault say plainly "Already in a good range for your [club].", and name one realistic marginal gain in next_gain. In that case, the fix must be a concrete action toward that same marginal gain, not advice to maintain the current setup, and fix_type must match it. Do not suggest a direct speed increase; use tempo if appropriate. Otherwise set good_range false, describe a specific fault, and next_gain must be an empty string. Mention no more than one fault. Return only the requested JSON object."""
 
+FOLLOWUP_SYSTEM_PROMPT = """You are a practical golf swing coach answering a follow-up question about one specific shot. Use only the shot measurements, the coaching already given, and the conversation so far. Explain in plain language that a new golfer understands, and define any term you use. Do not invent measurements, strike location, or certainty. Launch data cannot show exactly what the golfer did, so when asked what they were trying to do, give the most likely explanation and say that it is a likely guess. When asked whether a fix will work, explain which numbers it should change and what the golfer should feel or watch for, and say that it cannot be guaranteed from one shot. Keep answers under 150 words. Return plain text, not JSON."""
+
 FIELD_ALIASES = {
     "ball_speed": {"ballspeed", "ball_speed"},
     "launch_angle": {"launchangle", "vla", "vertical_launch_angle"},
@@ -136,6 +141,8 @@ class AppState:
             "analysis": None,
             "error": None,
             "feedback": None,
+            "model": model,
+            "followups": [],
         }
         with self.lock:
             self.shots.insert(0, record)
@@ -169,11 +176,34 @@ class AppState:
             "analysis": shot["analysis"],
             "error": shot["error"],
             "feedback": shot["feedback"],
+            "followups": list(shot["followups"]),
         }
 
     def snapshot(self) -> list[dict[str, Any]]:
         with self.lock:
             return [self._public(shot) for shot in self.shots]
+
+    def followup_context(self, shot_id: str) -> dict[str, Any] | None:
+        with self.lock:
+            for shot in self.shots:
+                if shot["id"] == shot_id:
+                    return {
+                        "shot": dict(shot["shot"]),
+                        "club": shot["club"],
+                        "status": shot["status"],
+                        "analysis": shot["analysis"],
+                        "model": shot["model"],
+                        "followups": list(shot["followups"]),
+                    }
+        return None
+
+    def add_followup(self, shot_id: str, turn: dict[str, Any]) -> dict[str, Any] | None:
+        with self.lock:
+            for shot in self.shots:
+                if shot["id"] == shot_id:
+                    shot["followups"].append(turn)
+                    return self._public(shot)
+        return None
 
     def set_feedback(
         self, shot_id: str, feedback: dict[str, Any]
@@ -626,6 +656,42 @@ def validate_feedback(payload: Any) -> dict[str, Any]:
     }
 
 
+def answer_followup(context: dict[str, Any], question: str) -> str:
+    history = context["followups"][-MAX_HISTORY_TURNS:]
+    shot_text = json.dumps({"club": context["club"], **context["shot"]}, separators=(",", ":"))
+    coaching_text = json.dumps(context["analysis"], separators=(",", ":"))
+    messages: list[dict[str, str]] = [
+        {"role": "system", "content": FOLLOWUP_SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": f"Shot data: {shot_text}\nCoaching already given: {coaching_text}",
+        },
+        {"role": "assistant", "content": "Understood. What would you like to know about this shot?"},
+    ]
+    for turn in history:
+        messages.append({"role": "user", "content": turn["question"]})
+        messages.append({"role": "assistant", "content": turn["answer"]})
+    messages.append({"role": "user", "content": question})
+
+    response = _ollama_json(
+        "/api/chat",
+        {
+            "model": context["model"],
+            "stream": False,
+            "options": {"temperature": 0.2, "num_predict": 400},
+            "messages": messages,
+        },
+    )
+    message = response.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(content, str):
+        raise RuntimeError("Ollama did not return an answer.")
+    text = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+    if not text:
+        raise RuntimeError("Ollama returned an empty answer.")
+    return text
+
+
 def append_feedback_log(shot: dict[str, Any]) -> None:
     entry = {
         "shot_id": shot["id"],
@@ -750,10 +816,58 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
         append_feedback_log(shot)
         self._send_json(200, {"id": shot_id, "feedback": feedback})
 
+    def _handle_followup(self, shot_id: str) -> None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json(400, {"error": "Invalid Content-Length."})
+            return
+        if length <= 0 or length > MAX_REQUEST_BYTES:
+            self._send_json(413, {"error": "Request must be between 1 byte and 1 MB."})
+            return
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(400, {"error": "Request body must contain valid JSON."})
+            return
+        question = payload.get("question") if isinstance(payload, dict) else None
+        if not isinstance(question, str) or not question.strip():
+            self._send_json(400, {"error": "Type a question first."})
+            return
+        question = question.strip()
+        if len(question) > MAX_QUESTION:
+            self._send_json(400, {"error": f"Keep questions under {MAX_QUESTION} characters."})
+            return
+        context = self.state.followup_context(shot_id)
+        if context is None:
+            self._send_json(404, {"error": "That shot is no longer in the recent list."})
+            return
+        if context["status"] != "complete" or not context["analysis"]:
+            self._send_json(409, {"error": "Wait for the coaching on this shot to finish first."})
+            return
+        try:
+            answer = answer_followup(context, question)
+        except RuntimeError as exc:
+            self._send_json(502, {"error": str(exc)})
+            return
+        turn = {
+            "question": question,
+            "answer": answer,
+            "asked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        }
+        if self.state.add_followup(shot_id, turn) is None:
+            self._send_json(404, {"error": "That shot is no longer in the recent list."})
+            return
+        self._send_json(200, {"id": shot_id, "turn": turn})
+
     def do_POST(self) -> None:
         feedback_match = SHOT_FEEDBACK_PATH.fullmatch(self.path)
         if feedback_match:
             self._handle_feedback(feedback_match.group(1))
+            return
+        ask_match = SHOT_ASK_PATH.fullmatch(self.path)
+        if ask_match:
+            self._handle_followup(ask_match.group(1))
             return
         if self.path not in ("/api/analyze", "/api/settings"):
             self._send_json(404, {"error": "Not found"})

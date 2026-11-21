@@ -1,6 +1,8 @@
-async function request(url, options = {}) {
+import type { MetricKey } from "./types";
+
+async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(url, options);
-  let data = {};
+  let data: { error?: string } & T = {} as { error?: string } & T;
   try {
     data = await response.json();
   } catch {
@@ -12,17 +14,27 @@ async function request(url, options = {}) {
   return data;
 }
 
-export const getJson = (url) => request(url);
+export const getJson = <T>(url: string): Promise<T> => request<T>(url);
 
-export const postJson = (url, body) =>
-  request(url, {
+export const postJson = <T = unknown>(url: string, body: unknown): Promise<T> =>
+  request<T>(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
 
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export interface MetricDef {
+  key: MetricKey;
+  label: string;
+  unit: string;
+}
+
 // Display order and labels for the measured values on each shot.
-export const METRICS = [
+export const METRICS: readonly MetricDef[] = [
   { key: "carry_distance", label: "Carry", unit: "yd" },
   { key: "ball_speed", label: "Ball speed", unit: "mph" },
   { key: "club_speed", label: "Club speed", unit: "mph" },

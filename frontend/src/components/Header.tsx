@@ -1,8 +1,22 @@
-export default function Header({ status, statusError }) {
+import type { StatusResponse } from "../types";
+
+interface HeaderProps {
+  status: StatusResponse | null;
+  statusError: string;
+}
+
+type Tone = "ok" | "idle" | "bad" | "pending";
+
+interface Pill {
+  tone: Tone;
+  text: string;
+}
+
+export default function Header({ status, statusError }: HeaderProps) {
   const oc = status?.openconnect;
   const ollama = status?.ollama;
 
-  let openconnectPill = { tone: "pending", text: "Checking monitor link…" };
+  let openconnectPill: Pill = { tone: "pending", text: "Checking monitor link…" };
   if (oc) {
     openconnectPill = oc.clients
       ? {
@@ -12,10 +26,13 @@ export default function Header({ status, statusError }) {
       : { tone: "idle", text: `Waiting for monitor · port ${oc.port}` };
   }
 
-  let ollamaPill = { tone: "pending", text: "Checking Ollama…" };
+  let ollamaPill: Pill = { tone: "pending", text: "Checking Ollama…" };
   if (ollama) {
     ollamaPill = ollama.connected
-      ? { tone: "ok", text: `Ollama · ${ollama.models.length} model${ollama.models.length === 1 ? "" : "s"}` }
+      ? {
+          tone: "ok",
+          text: `Ollama · ${ollama.models.length} model${ollama.models.length === 1 ? "" : "s"}`,
+        }
       : { tone: "bad", text: "Ollama offline" };
   }
   if (statusError) ollamaPill = { tone: "bad", text: "App status unavailable" };
@@ -37,7 +54,7 @@ export default function Header({ status, statusError }) {
   );
 }
 
-function StatusPill({ tone, text }) {
+function StatusPill({ tone, text }: Pill) {
   return (
     <span className={`pill pill-${tone}`}>
       <span className="pill-dot" aria-hidden="true" />

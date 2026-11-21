@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
+import type { Feedback, FeedbackInput, FeedbackReason } from "../types";
 
 // Reason labels must match FEEDBACK_REASONS in app.py.
-const REASONS = [
+const REASONS: ReadonlyArray<[FeedbackReason, string]> = [
   ["fault_wrong", "The fault is wrong"],
   ["cause_unclear", "The cause doesn't fit my swing"],
   ["fix_unclear", "The fix is unclear or hard to do"],
@@ -9,23 +10,28 @@ const REASONS = [
 ];
 const NOTE_LIMIT = 500;
 
-export default function FeedbackControl({ saved, onSave }) {
+interface FeedbackControlProps {
+  saved: Feedback | null;
+  onSave: (feedback: FeedbackInput) => Promise<void>;
+}
+
+export default function FeedbackControl({ saved, onSave }: FeedbackControlProps) {
   const noteId = useId();
   const [editing, setEditing] = useState(!saved);
-  const [helpful, setHelpful] = useState(saved ? saved.helpful : null);
-  const [reasons, setReasons] = useState(saved?.reasons ?? []);
+  const [helpful, setHelpful] = useState<boolean | null>(saved ? saved.helpful : null);
+  const [reasons, setReasons] = useState<FeedbackReason[]>(saved?.reasons ?? []);
   const [note, setNote] = useState(saved?.note ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  async function save(feedback) {
+  async function save(feedback: FeedbackInput) {
     setBusy(true);
     setError("");
     try {
       await onSave(feedback);
       setEditing(false);
     } catch (err) {
-      setError(err.message);
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -33,29 +39,29 @@ export default function FeedbackControl({ saved, onSave }) {
 
   function chooseHelpful() {
     setHelpful(true);
-    save({ helpful: true, reasons: [], note: "" });
+    void save({ helpful: true, reasons: [], note: "" });
   }
 
   function chooseNotHelpful() {
     setHelpful(false);
   }
 
-  function toggleReason(key) {
+  function toggleReason(key: FeedbackReason) {
     setReasons((current) =>
       current.includes(key) ? current.filter((item) => item !== key) : [...current, key]
     );
   }
 
   if (!editing && saved) {
+    const reasonLabels = saved.reasons
+      .map((key) => REASONS.find(([k]) => k === key)?.[1])
+      .filter((label): label is string => Boolean(label));
     return (
       <div className="feedback feedback-saved">
         <span className="feedback-result">
           {saved.helpful ? "You marked this helpful." : "You marked this not helpful."}
-          {!saved.helpful && saved.reasons.length > 0 && (
-            <span className="muted">
-              {" "}
-              {saved.reasons.map((key) => REASONS.find(([k]) => k === key)?.[1]).join(" · ")}
-            </span>
+          {!saved.helpful && reasonLabels.length > 0 && (
+            <span className="muted"> {reasonLabels.join(" · ")}</span>
           )}
           {!saved.helpful && saved.note && <span className="muted"> “{saved.note}”</span>}
         </span>
@@ -121,7 +127,9 @@ export default function FeedbackControl({ saved, onSave }) {
             onChange={(event) => setNote(event.target.value)}
           />
           <div className="feedback-actions">
-            <span className="muted small">{note.length}/{NOTE_LIMIT}</span>
+            <span className="muted small">
+              {note.length}/{NOTE_LIMIT}
+            </span>
             <button
               type="button"
               className="primary"
@@ -134,7 +142,11 @@ export default function FeedbackControl({ saved, onSave }) {
         </div>
       )}
 
-      {error && <p className="alert small" role="alert">{error}</p>}
+      {error && (
+        <p className="alert small" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

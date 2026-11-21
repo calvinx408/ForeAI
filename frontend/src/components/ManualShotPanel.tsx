@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { postJson } from "../api.js";
+import { errorMessage, postJson } from "../api";
 
 const SAMPLE = {
   ball_speed: 147.5,
@@ -13,14 +13,25 @@ const SAMPLE = {
   carry_distance: 242,
 };
 
-export default function ManualShotPanel({ club, model, onSubmitted }) {
+interface ManualShotPanelProps {
+  club: string;
+  model: string;
+  onSubmitted: () => Promise<void>;
+}
+
+interface Message {
+  tone: "" | "ok" | "error";
+  text: string;
+}
+
+export default function ManualShotPanel({ club, model, onSubmitted }: ManualShotPanelProps) {
   const [text, setText] = useState(JSON.stringify(SAMPLE, null, 2));
-  const [message, setMessage] = useState({ tone: "", text: "" });
+  const [message, setMessage] = useState<Message>({ tone: "", text: "" });
   const [busy, setBusy] = useState(false);
 
   async function analyze() {
     setMessage({ tone: "", text: "" });
-    let shot;
+    let shot: unknown;
     try {
       shot = JSON.parse(text);
     } catch {
@@ -33,7 +44,7 @@ export default function ManualShotPanel({ club, model, onSubmitted }) {
       setMessage({ tone: "ok", text: "Sent. The result appears in Recent shots." });
       await onSubmitted();
     } catch (error) {
-      setMessage({ tone: "error", text: error.message });
+      setMessage({ tone: "error", text: errorMessage(error) });
     } finally {
       setBusy(false);
     }
@@ -56,7 +67,11 @@ export default function ManualShotPanel({ club, model, onSubmitted }) {
         <button type="button" className="primary" onClick={analyze} disabled={busy}>
           {busy ? "Sending…" : "Analyze shot"}
         </button>
-        <button type="button" className="ghost" onClick={() => setText(JSON.stringify(SAMPLE, null, 2))}>
+        <button
+          type="button"
+          className="ghost"
+          onClick={() => setText(JSON.stringify(SAMPLE, null, 2))}
+        >
           Reset sample
         </button>
       </div>
@@ -68,9 +83,17 @@ export default function ManualShotPanel({ club, model, onSubmitted }) {
       <details className="glossary">
         <summary>Quick terms</summary>
         <ul>
-          <li><strong>Dynamic loft</strong>: the loft the clubface has at impact.</li>
-          <li><strong>Attack angle</strong>: whether the clubhead is moving up or down when it hits the ball.</li>
-          <li><strong>Face to path</strong>: where the clubface points compared with the direction the club is swinging.</li>
+          <li>
+            <strong>Dynamic loft</strong>: the loft the clubface has at impact.
+          </li>
+          <li>
+            <strong>Attack angle</strong>: whether the clubhead is moving up or down when it hits
+            the ball.
+          </li>
+          <li>
+            <strong>Face to path</strong>: where the clubface points compared with the direction
+            the club is swinging.
+          </li>
         </ul>
       </details>
     </section>

@@ -1,6 +1,13 @@
-import ShotCard from "./ShotCard.jsx";
+import type { FeedbackInput, ShotRecord } from "../types";
+import ShotCard from "./ShotCard";
 
-export default function ShotFeed({ shots, onFeedback }) {
+interface ShotFeedProps {
+  shots: ShotRecord[];
+  onFeedback: (shotId: string, feedback: FeedbackInput) => Promise<void>;
+  onAsk: (shotId: string, question: string) => Promise<void>;
+}
+
+export default function ShotFeed({ shots, onFeedback, onAsk }: ShotFeedProps) {
   return (
     <div className="feed">
       <div className="feed-header">
@@ -18,7 +25,7 @@ export default function ShotFeed({ shots, onFeedback }) {
         </div>
       ) : (
         shots.map((shot) => (
-          <ShotCard key={shot.id} shot={shot} onFeedback={onFeedback} />
+          <ShotCard key={shot.id} shot={shot} onFeedback={onFeedback} onAsk={onAsk} />
         ))
       )}
     </div>

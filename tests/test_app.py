@@ -2,6 +2,7 @@ import json
 import socket
 import tempfile
 import threading
+import time
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -319,6 +320,42 @@ class HttpTests(unittest.TestCase):
                 with self.assertRaises(HTTPError) as raised:
                     self._post(path, body)
                 self.assertEqual(raised.exception.code, expected)
+
+    def _completed_shot(self, club="7 Iron"):
+        analysis = {
+            "fault": "Fault", "cause": "Cause", "fix_type": "tempo",
+            "fix": "Fix.", "good_range": False, "next_gain": "",
+        }
+        with patch("app.analyze_shot", return_value=analysis):
+            record = self.state.add_shot({"ball_speed": 100, "launch_angle": 12}, model="test-model", club=club)
+            for _ in range(200):
+                if record["status"] == "complete":
+                    break
+                time.sleep(0.01)
+        return record
+
+    def test_followup_answers_with_shot_context_and_saves_the_turn(self):
+        record = self._completed_shot()
+        reply = {"message": {"content": "<think>hidden</think>Likely you aimed left."}}
+        with patch("app._ollama_json", return_value=reply) as ollama:
+            with self._post(f"/api/shots/{record['id']}/ask", {"question": "What was I trying to do?"}) as response:
+                payload = json.loads(response.read())
+        self.assertEqual(payload["turn"]["answer"], "Likely you aimed left.")
+        sent = ollama.call_args.args[1]
+        self.assertEqual(sent["model"], "test-model")
+        self.assertIn("What was I trying to do?", sent["messages"][-1]["content"])
+        self.assertIn("ball_speed", sent["messages"][1]["content"])
+        saved = next(item for item in self.state.snapshot() if item["id"] == record["id"])
+        self.assertEqual(len(saved["followups"]), 1)
+
+    def test_followup_rejects_empty_question_and_unknown_shot(self):
+        record = self._completed_shot()
+        with self.assertRaises(HTTPError) as raised:
+            self._post(f"/api/shots/{record['id']}/ask", {"question": "   "})
+        self.assertEqual(raised.exception.code, 400)
+        with self.assertRaises(HTTPError) as raised:
+            self._post("/api/shots/" + "0" * 8 + "-0000-0000-0000-000000000000/ask", {"question": "Hi"})
+        self.assertEqual(raised.exception.code, 404)
 
     def test_built_assets_are_served_only_from_the_assets_folder(self):
         with self.assertRaises(HTTPError) as raised:

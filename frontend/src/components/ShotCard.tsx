@@ -1,8 +1,9 @@
-import { useState } from "react";
-import { METRICS } from "../api.js";
-import FeedbackControl from "./FeedbackControl.jsx";
+import { METRICS } from "../api";
+import type { FeedbackInput, FixType, ShotRecord, ShotStatus } from "../types";
+import FeedbackControl from "./FeedbackControl";
+import FollowUp from "./FollowUp";
 
-const FIX_LABELS = {
+const FIX_LABELS: Record<FixType, string> = {
   "tee height": "Tee height",
   "ball position": "Ball position",
   "dynamic loft": "Dynamic loft",
@@ -11,9 +12,15 @@ const FIX_LABELS = {
   tempo: "Tempo",
 };
 
-export default function ShotCard({ shot, onFeedback }) {
+interface ShotCardProps {
+  shot: ShotRecord;
+  onFeedback: (shotId: string, feedback: FeedbackInput) => Promise<void>;
+  onAsk: (shotId: string, question: string) => Promise<void>;
+}
+
+export default function ShotCard({ shot, onFeedback, onAsk }: ShotCardProps) {
   const { analysis, status, error, shot: numbers } = shot;
-  const measured = METRICS.filter(({ key }) => numbers[key] !== null && numbers[key] !== undefined);
+  const measured = METRICS.filter(({ key }) => numbers[key] !== null);
 
   return (
     <article className={`shot-card shot-${status}`}>
@@ -46,7 +53,7 @@ export default function ShotCard({ shot, onFeedback }) {
           <p className="cause">{analysis.cause}</p>
 
           <div className="fix">
-            <span className="fix-tag">{FIX_LABELS[analysis.fix_type] || analysis.fix_type}</span>
+            <span className="fix-tag">{FIX_LABELS[analysis.fix_type] ?? analysis.fix_type}</span>
             <p>{analysis.fix}</p>
           </div>
 
@@ -79,16 +86,22 @@ export default function ShotCard({ shot, onFeedback }) {
           onSave={(feedback) => onFeedback(shot.id, feedback)}
         />
       )}
+
+      {analysis && <FollowUp shotId={shot.id} turns={shot.followups} onAsk={onAsk} />}
     </article>
   );
 }
 
-function StatusBadge({ status }) {
-  const labels = { analyzing: "Analyzing", complete: "Coached", error: "Error" };
-  return <span className={`status-badge status-${status}`}>{labels[status] || status}</span>;
+function StatusBadge({ status }: { status: ShotStatus }) {
+  const labels: Record<ShotStatus, string> = {
+    analyzing: "Analyzing",
+    complete: "Coached",
+    error: "Error",
+  };
+  return <span className={`status-badge status-${status}`}>{labels[status]}</span>;
 }
 
-function formatTime(iso) {
+function formatTime(iso: string): string {
   if (!iso) return "";
   const date = new Date(iso);
   return Number.isNaN(date.getTime())
