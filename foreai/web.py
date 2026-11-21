@@ -1,0 +1,232 @@
+"""Local web interface: JSON API and the built React page."""
+
+from __future__ import annotations
+
+import json
+import re
+import urllib.error
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler
+from typing import Any
+
+from foreai.config import (
+    ASSET_CONTENT_TYPES,
+    CLUB_CODES,
+    DEFAULT_MODEL,
+    MAX_QUESTION,
+    MAX_REQUEST_BYTES,
+    WEB_ROOT,
+)
+from foreai.feedback import append_feedback_log, validate_feedback
+from foreai.monitor import local_ipv4
+from foreai.ollama import _ollama_json, answer_followup
+from foreai.shots import ShotDataError, normalize_shot
+from foreai.state import AppState
+
+
+SHOT_FEEDBACK_PATH = re.compile(r"/api/shots/([0-9a-f-]{36})/feedback")
+
+SHOT_ASK_PATH = re.compile(r"/api/shots/([0-9a-f-]{36})/ask")
+
+class ForeAIRequestHandler(BaseHTTPRequestHandler):
+    state: AppState
+    openconnect_host: str
+    openconnect_port: int
+
+    def log_message(self, format: str, *args: Any) -> None:
+        print(f"[http] {self.address_string()} - {format % args}")
+
+    def _send_json(self, status: int, body: dict[str, Any]) -> None:
+        encoded = json.dumps(body).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(encoded)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(encoded)
+
+    def do_GET(self) -> None:
+        if self.path == "/api/status":
+            try:
+                models_response = _ollama_json("/api/tags")
+                models = [
+                    item["name"]
+                    for item in models_response.get("models", [])
+                    if isinstance(item, dict) and isinstance(item.get("name"), str)
+                ]
+                ollama = {"connected": True, "models": models}
+            except (RuntimeError, urllib.error.URLError) as exc:
+                ollama = {"connected": False, "models": [], "error": str(exc)}
+            with self.state.lock:
+                clients = self.state.openconnect_clients
+                last_device = self.state.last_device
+                club = self.state.selected_club
+            self._send_json(
+                200,
+                {
+                    "ollama": ollama,
+                    "openconnect": {
+                        "host": self.openconnect_host,
+                        "port": self.openconnect_port,
+                        "lan_ip": local_ipv4(),
+                        "clients": clients,
+                        "last_device": last_device,
+                        "club": club,
+                    },
+                },
+            )
+            return
+        if self.path == "/api/shots":
+            self._send_json(200, {"shots": self.state.snapshot()})
+            return
+        if self.path.startswith("/assets/"):
+            self._send_asset(self.path[len("/assets/"):])
+            return
+        if self.path not in ("/", "/index.html"):
+            self._send_json(404, {"error": "Not found"})
+            return
+        try:
+            contents = (WEB_ROOT / "index.html").read_bytes()
+        except OSError as exc:
+            self._send_json(500, {"error": f"Could not load the app interface: {exc}"})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(contents)))
+        self.end_headers()
+        self.wfile.write(contents)
+
+    def _send_asset(self, relative: str) -> None:
+        assets_root = (WEB_ROOT / "assets").resolve()
+        target = (assets_root / relative).resolve()
+        content_type = ASSET_CONTENT_TYPES.get(target.suffix)
+        if content_type is None or not target.is_relative_to(assets_root) or not target.is_file():
+            self._send_json(404, {"error": "Not found"})
+            return
+        contents = target.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(contents)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(contents)
+
+    def _handle_feedback(self, shot_id: str) -> None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json(400, {"error": "Invalid Content-Length."})
+            return
+        if length <= 0 or length > MAX_REQUEST_BYTES:
+            self._send_json(413, {"error": "Request must be between 1 byte and 1 MB."})
+            return
+        try:
+            feedback = validate_feedback(
+                json.loads(self.rfile.read(length).decode("utf-8"))
+            )
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(400, {"error": "Request body must contain valid JSON."})
+            return
+        except ShotDataError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        shot = self.state.set_feedback(shot_id, feedback)
+        if shot is None:
+            self._send_json(404, {"error": "That shot is no longer in the recent list."})
+            return
+        append_feedback_log(shot)
+        self._send_json(200, {"id": shot_id, "feedback": feedback})
+
+    def _handle_followup(self, shot_id: str) -> None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json(400, {"error": "Invalid Content-Length."})
+            return
+        if length <= 0 or length > MAX_REQUEST_BYTES:
+            self._send_json(413, {"error": "Request must be between 1 byte and 1 MB."})
+            return
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(400, {"error": "Request body must contain valid JSON."})
+            return
+        question = payload.get("question") if isinstance(payload, dict) else None
+        if not isinstance(question, str) or not question.strip():
+            self._send_json(400, {"error": "Type a question first."})
+            return
+        question = question.strip()
+        if len(question) > MAX_QUESTION:
+            self._send_json(400, {"error": f"Keep questions under {MAX_QUESTION} characters."})
+            return
+        context = self.state.followup_context(shot_id)
+        if context is None:
+            self._send_json(404, {"error": "That shot is no longer in the recent list."})
+            return
+        if context["status"] != "complete" or not context["analysis"]:
+            self._send_json(409, {"error": "Wait for the coaching on this shot to finish first."})
+            return
+        try:
+            answer = answer_followup(context, question)
+        except RuntimeError as exc:
+            self._send_json(502, {"error": str(exc)})
+            return
+        turn = {
+            "question": question,
+            "answer": answer,
+            "asked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        }
+        if self.state.add_followup(shot_id, turn) is None:
+            self._send_json(404, {"error": "That shot is no longer in the recent list."})
+            return
+        self._send_json(200, {"id": shot_id, "turn": turn})
+
+    def do_POST(self) -> None:
+        feedback_match = SHOT_FEEDBACK_PATH.fullmatch(self.path)
+        if feedback_match:
+            self._handle_feedback(feedback_match.group(1))
+            return
+        ask_match = SHOT_ASK_PATH.fullmatch(self.path)
+        if ask_match:
+            self._handle_followup(ask_match.group(1))
+            return
+        if self.path not in ("/api/analyze", "/api/settings"):
+            self._send_json(404, {"error": "Not found"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json(400, {"error": "Invalid Content-Length."})
+            return
+        if length <= 0 or length > MAX_REQUEST_BYTES:
+            self._send_json(413, {"error": "Request must be between 1 byte and 1 MB."})
+            return
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ShotDataError("Request body must be a JSON object.")
+            if self.path == "/api/settings":
+                club = payload.get("club")
+                if not isinstance(club, str) or club not in CLUB_CODES:
+                    raise ShotDataError("Choose a supported golf club.")
+                with self.state.lock:
+                    self.state.selected_club = club
+                self._send_json(200, {"club": club})
+                return
+            shot = normalize_shot(payload.get("shot", payload))
+            model = payload.get("model", DEFAULT_MODEL)
+            with self.state.lock:
+                selected_club = self.state.selected_club
+            club = payload.get("club", selected_club)
+            if not isinstance(model, str) or not model.strip() or len(model) > 120:
+                raise ShotDataError("Enter a valid Ollama model name.")
+            if not isinstance(club, str) or club not in CLUB_CODES:
+                raise ShotDataError("Choose a supported golf club.")
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(400, {"error": "Request body must contain valid JSON."})
+            return
+        except ShotDataError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        record = self.state.add_shot(shot, model=model, club=club)
+        self._send_json(202, {"id": record["id"], "status": record["status"]})

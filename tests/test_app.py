@@ -10,12 +10,18 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-import app
+import foreai.coaching as coaching
+import foreai.feedback as feedback
+import foreai.monitor as monitor
+import foreai.ollama as ollama_mod
+import foreai.shots as shots
+import foreai.state as state_mod
+import foreai.web as web
 
 
 class NormalizeShotTests(unittest.TestCase):
     def test_normalizes_user_json_fields(self):
-        shot = app.normalize_shot(
+        shot = shots.normalize_shot(
             {
                 "ball_speed": 147.5,
                 "launch_angle": 14.3,
@@ -34,7 +40,7 @@ class NormalizeShotTests(unittest.TestCase):
         self.assertEqual(shot["carry_distance"], 242)
 
     def test_maps_gspro_v1_names_and_derives_face_to_path(self):
-        shot = app.normalize_shot(
+        shot = shots.normalize_shot(
             {
                 "BallData": {
                     "Speed": 147.5,
@@ -58,7 +64,7 @@ class NormalizeShotTests(unittest.TestCase):
         self.assertEqual(shot["face_to_path"], 2.0)
 
     def test_derives_spin_rate_when_only_back_and_side_spin_are_present(self):
-        shot = app.normalize_shot(
+        shot = shots.normalize_shot(
             {
                 "BallData": {
                     "Speed": 100,
@@ -71,7 +77,7 @@ class NormalizeShotTests(unittest.TestCase):
         self.assertAlmostEqual(shot["spin_rate"], 3026.549190084311)
 
     def test_does_not_accept_boolean_or_non_finite_measurements(self):
-        shot = app.normalize_shot(
+        shot = shots.normalize_shot(
             {
                 "ball_speed": True,
                 "carry_distance": 220,
@@ -85,19 +91,19 @@ class NormalizeShotTests(unittest.TestCase):
         self.assertIsNone(shot["spin_axis"])
 
     def test_rejects_insufficient_or_non_object_data(self):
-        with self.assertRaises(app.ShotDataError):
-            app.normalize_shot({"ball_speed": 100})
-        with self.assertRaises(app.ShotDataError):
-            app.normalize_shot(["not", "an", "object"])
-        with self.assertRaises(app.ShotDataError):
-            app.normalize_shot({"launch_angle": 12, "spin_rate": 2000})
+        with self.assertRaises(shots.ShotDataError):
+            shots.normalize_shot({"ball_speed": 100})
+        with self.assertRaises(shots.ShotDataError):
+            shots.normalize_shot(["not", "an", "object"])
+        with self.assertRaises(shots.ShotDataError):
+            shots.normalize_shot({"launch_angle": 12, "spin_rate": 2000})
 
 
 class OpenConnectTests(unittest.TestCase):
     def test_listener_acknowledges_heartbeat_ready_and_shot(self):
-        state = app.AppState()
+        state = state_mod.AppState()
         state.selected_club = "7 Iron"
-        server = app.OpenConnectServer(state, "127.0.0.1", 0)
+        server = monitor.OpenConnectServer(state, "127.0.0.1", 0)
         server.start()
         try:
             with socket.create_connection(("127.0.0.1", server.port), timeout=3) as client:
@@ -124,28 +130,28 @@ class OpenConnectTests(unittest.TestCase):
     def test_splits_multiple_json_messages_across_chunks(self):
         first = b'{"a":"escaped \\" brace }","nested":{"x":1}}'
         second = b'{"b":2}'
-        messages, remainder = app.extract_json_objects(first[:15])
+        messages, remainder = monitor.extract_json_objects(first[:15])
         self.assertEqual(messages, [])
-        messages, remainder = app.extract_json_objects(remainder + first[15:] + second[:3])
+        messages, remainder = monitor.extract_json_objects(remainder + first[15:] + second[:3])
         self.assertEqual(messages, [first])
-        messages, remainder = app.extract_json_objects(remainder + second[3:])
+        messages, remainder = monitor.extract_json_objects(remainder + second[3:])
         self.assertEqual(messages, [second])
         self.assertEqual(remainder, b"")
         self.assertEqual(json.loads(messages[0]), {"b": 2})
 
     def test_identifies_heartbeat_and_ready_messages(self):
-        self.assertTrue(app.is_heartbeat({"ShotDataOptions": {"IsHeartBeat": True}}))
-        self.assertFalse(app.is_ready_only({"ShotDataOptions": {"IsHeartBeat": True}}))
-        self.assertTrue(app.is_ready_only({"ShotDataOptions": {"ContainsBallData": False}}))
+        self.assertTrue(shots.is_heartbeat({"ShotDataOptions": {"IsHeartBeat": True}}))
+        self.assertFalse(shots.is_ready_only({"ShotDataOptions": {"IsHeartBeat": True}}))
+        self.assertTrue(shots.is_ready_only({"ShotDataOptions": {"ContainsBallData": False}}))
         self.assertFalse(
-            app.is_ready_only(
+            shots.is_ready_only(
                 {"ShotDataOptions": {"ContainsBallData": True}, "BallData": {"Speed": 100}}
             )
         )
 
 
 class OllamaTests(unittest.TestCase):
-    @patch("app._ollama_json")
+    @patch("foreai.coaching._ollama_json")
     def test_analysis_includes_club_and_validates_coaching_shape(self, mock_ollama):
         answer = {
             "fault": "Launch is too low",
@@ -157,7 +163,7 @@ class OllamaTests(unittest.TestCase):
         }
         mock_ollama.return_value = {"message": {"content": json.dumps(answer)}}
 
-        result = app.analyze_with_ollama({"ball_speed": 100}, "test-model", "7 Iron")
+        result = coaching.analyze_with_ollama({"ball_speed": 100}, "test-model", "7 Iron")
 
         self.assertEqual(result, answer)
         request = mock_ollama.call_args.args[1]
@@ -179,7 +185,7 @@ class OllamaTests(unittest.TestCase):
             "carry_distance": 242,
         }
 
-        result = app.analyze_shot(shot, "not-needed-for-good-range", "Driver")
+        result = coaching.analyze_shot(shot, "not-needed-for-good-range", "Driver")
 
         self.assertTrue(result["good_range"])
         self.assertEqual(result["fault"], "Already in a good range for your Driver.")
@@ -200,8 +206,8 @@ class OllamaTests(unittest.TestCase):
         }
         expected = {"fault": "High spin", "good_range": False}
 
-        with patch("app.analyze_with_ollama", return_value=expected) as analyze:
-            result = app.analyze_shot(shot, "test-model", "Driver")
+        with patch("foreai.coaching.analyze_with_ollama", return_value=expected) as analyze:
+            result = coaching.analyze_shot(shot, "test-model", "Driver")
 
         self.assertEqual(result, expected)
         analyze.assert_called_once_with(shot, "test-model", "Driver")
@@ -210,10 +216,10 @@ class OllamaTests(unittest.TestCase):
 class HttpTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.state = app.AppState()
+        cls.state = state_mod.AppState()
         handler = type(
             "TestHandler",
-            (app.ForeAIRequestHandler,),
+            (web.ForeAIRequestHandler,),
             {
                 "state": cls.state,
                 "openconnect_host": "0.0.0.0",
@@ -235,7 +241,7 @@ class HttpTests(unittest.TestCase):
         with urlopen(self.base_url, timeout=3) as response:
             self.assertEqual(response.status, 200)
             self.assertIn(b"ForeAI", response.read())
-        with patch("app._ollama_json", return_value={"models": []}):
+        with patch("foreai.web._ollama_json", return_value={"models": []}):
             with urlopen(f"{self.base_url}/api/status", timeout=3) as response:
                 status = json.loads(response.read())
         self.assertTrue(status["openconnect"]["lan_ip"])
@@ -289,11 +295,11 @@ class HttpTests(unittest.TestCase):
             "fault": "Fault", "cause": "Cause", "fix_type": "tempo",
             "fix": "Fix.", "good_range": False, "next_gain": "",
         }
-        with patch("app.analyze_shot", return_value=analysis):
+        with patch("foreai.state.analyze_shot", return_value=analysis):
             record = self.state.add_shot({"ball_speed": 100, "launch_angle": 12}, club="7 Iron")
         with tempfile.TemporaryDirectory() as tmp:
             log_path = Path(tmp) / "feedback.jsonl"
-            with patch("app.FEEDBACK_LOG", log_path):
+            with patch("foreai.feedback.FEEDBACK_LOG", log_path):
                 with self._post(
                     f"/api/shots/{record['id']}/feedback",
                     {"helpful": False, "reasons": ["fault_wrong", "fault_wrong"], "note": "  Felt fine  "},
@@ -326,7 +332,7 @@ class HttpTests(unittest.TestCase):
             "fault": "Fault", "cause": "Cause", "fix_type": "tempo",
             "fix": "Fix.", "good_range": False, "next_gain": "",
         }
-        with patch("app.analyze_shot", return_value=analysis):
+        with patch("foreai.state.analyze_shot", return_value=analysis):
             record = self.state.add_shot({"ball_speed": 100, "launch_angle": 12}, model="test-model", club=club)
             for _ in range(200):
                 if record["status"] == "complete":
@@ -337,7 +343,7 @@ class HttpTests(unittest.TestCase):
     def test_followup_answers_with_shot_context_and_saves_the_turn(self):
         record = self._completed_shot()
         reply = {"message": {"content": "<think>hidden</think>Likely you aimed left."}}
-        with patch("app._ollama_json", return_value=reply) as ollama:
+        with patch("foreai.ollama._ollama_json", return_value=reply) as ollama:
             with self._post(f"/api/shots/{record['id']}/ask", {"question": "What was I trying to do?"}) as response:
                 payload = json.loads(response.read())
         self.assertEqual(payload["turn"]["answer"], "Likely you aimed left.")
@@ -356,6 +362,68 @@ class HttpTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as raised:
             self._post("/api/shots/" + "0" * 8 + "-0000-0000-0000-000000000000/ask", {"question": "Hi"})
         self.assertEqual(raised.exception.code, 404)
+
+    def test_followup_reports_ollama_failure_as_bad_gateway(self):
+        record = self._completed_shot()
+        with patch("foreai.ollama._ollama_json", side_effect=RuntimeError("Could not reach Ollama.")):
+            with self.assertRaises(HTTPError) as raised:
+                self._post(f"/api/shots/{record['id']}/ask", {"question": "Why?"})
+        self.assertEqual(raised.exception.code, 502)
+        self.assertIn(b"Could not reach Ollama.", raised.exception.read())
+        raised.exception.close()
+
+    def test_followup_waits_until_coaching_is_complete(self):
+        release = threading.Event()
+
+        def slow_analysis(*args, **kwargs):
+            release.wait(5)
+            return {"fault": "F", "cause": "C", "fix_type": "tempo", "fix": "Fix.", "good_range": False, "next_gain": ""}
+
+        with patch("foreai.state.analyze_shot", side_effect=slow_analysis):
+            record = self.state.add_shot({"ball_speed": 100, "launch_angle": 12}, club="7 Iron")
+            try:
+                with self.assertRaises(HTTPError) as raised:
+                    self._post(f"/api/shots/{record['id']}/ask", {"question": "Why?"})
+                self.assertEqual(raised.exception.code, 409)
+                raised.exception.close()
+            finally:
+                release.set()
+
+    def test_answer_followup_strips_reasoning_and_sends_history(self):
+        context = {
+            "shot": {"ball_speed": 100.0},
+            "club": "Driver",
+            "analysis": {"fault": "F"},
+            "model": "m",
+            "followups": [{"question": "Q1", "answer": "A1", "asked_at": "t"}],
+        }
+        reply = {"message": {"content": "<think>plan</think>\nAnswer two."}}
+        with patch("foreai.ollama._ollama_json", return_value=reply) as ollama:
+            answer = ollama_mod.answer_followup(context, "Q2")
+        self.assertEqual(answer, "Answer two.")
+        messages = ollama.call_args.args[1]["messages"]
+        self.assertEqual([m["content"] for m in messages[-3:]], ["Q1", "A1", "Q2"])
+
+    def test_answer_followup_rejects_empty_answers(self):
+        context = {"shot": {}, "club": "Driver", "analysis": {}, "model": "m", "followups": []}
+        with patch("foreai.ollama._ollama_json", return_value={"message": {"content": "<think>x</think>"}}):
+            with self.assertRaises(RuntimeError):
+                ollama_mod.answer_followup(context, "Q")
+
+    def test_validate_feedback_accepts_good_input_and_rejects_bad_input(self):
+        result = feedback.validate_feedback({"helpful": False, "reasons": ["other", "other"], "note": " hi "})
+        self.assertEqual(result["reasons"], ["other"])
+        self.assertEqual(result["note"], "hi")
+        bad_payloads = [
+            [],
+            {"helpful": "yes"},
+            {"helpful": True, "reasons": [["nested"]]},
+            {"helpful": True, "note": 5},
+        ]
+        for payload in bad_payloads:
+            with self.subTest(payload=payload):
+                with self.assertRaises(shots.ShotDataError):
+                    feedback.validate_feedback(payload)
 
     def test_built_assets_are_served_only_from_the_assets_folder(self):
         with self.assertRaises(HTTPError) as raised:

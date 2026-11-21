@@ -1,0 +1,207 @@
+"""Coaching rules: good-range check, Ollama coaching request, and answer validation."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from foreai.ollama import _ollama_json
+from foreai.prompts import SYSTEM_PROMPT
+
+
+COACHING_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "fault": {"type": "string"},
+        "cause": {"type": "string"},
+        "fix_type": {
+            "type": "string",
+            "enum": [
+                "tee height",
+                "ball position",
+                "dynamic loft",
+                "club path",
+                "grip",
+                "tempo",
+            ],
+        },
+        "fix": {"type": "string"},
+        "good_range": {"type": "boolean"},
+        "next_gain": {"type": "string"},
+    },
+    "required": ["fault", "cause", "fix_type", "fix", "good_range", "next_gain"],
+}
+
+def _driver_is_in_good_range(shot: dict[str, float | None]) -> bool:
+    ball_speed = shot.get("ball_speed")
+    club_speed = shot.get("club_speed")
+    launch = shot.get("launch_angle")
+    spin = shot.get("spin_rate")
+    loft = shot.get("dynamic_loft")
+    attack = shot.get("angle_of_attack")
+    face_to_path = shot.get("face_to_path")
+    spin_axis = shot.get("spin_axis")
+    if (
+        ball_speed is None
+        or club_speed is None
+        or launch is None
+        or spin is None
+        or loft is None
+        or attack is None
+        or face_to_path is None
+        or spin_axis is None
+    ):
+        return False
+    smash_factor = ball_speed / club_speed if club_speed else 0
+    return (
+        1.42 <= smash_factor <= 1.53
+        and 10 <= launch <= 17
+        and 1800 <= spin <= 3000
+        and 12 <= loft <= 20
+        and 0 <= attack <= 5
+        and abs(face_to_path) <= 2
+        and abs(spin_axis) <= 6
+    )
+
+def analyze_shot(
+    shot: dict[str, float | None], model: str, club: str
+) -> dict[str, Any]:
+    if club == "Driver" and _driver_is_in_good_range(shot):
+        return {
+            "fault": "Already in a good range for your Driver.",
+            "cause": (
+                "Your ball speed, launch, spin, and direction numbers are all "
+                "in broadly useful driver ranges, so no major limiter stands out."
+            ),
+            "fix_type": "tempo",
+            "fix": (
+                "Make your transition from the top of the swing a little "
+                "smoother and quicker. Start the downswing by moving your hips "
+                "toward the target while your arms stay relaxed. Try swinging "
+                "to a balanced finish where you can hold your pose for three "
+                "seconds."
+            ),
+            "good_range": True,
+            "next_gain": (
+                "A small tempo improvement may add club speed without disturbing "
+                "your current launch and direction."
+            ),
+        }
+    return analyze_with_ollama(shot, model, club)
+
+def analyze_with_ollama(
+    shot: dict[str, float | None], model: str, club: str = "Driver"
+) -> dict[str, Any]:
+    if not isinstance(model, str) or not model.strip() or len(model) > 120:
+        raise ValueError("Enter a valid Ollama model name.")
+    base_messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": json.dumps({"club": club, **shot}, separators=(",", ":")),
+        },
+    ]
+    previous_violations: list[str] = []
+    previous_response = ""
+    for attempt in range(3):
+        messages = base_messages.copy()
+        if previous_violations:
+            messages.append(
+                {"role": "assistant", "content": previous_response}
+            )
+            messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        "Correct your previous answer. Its fix contains more than "
+                        "one option or action, or is too brief for a new golfer. "
+                        "Replace it with one action named in plain words, followed "
+                        "by two or three short practical cues on the range. "
+                        "Do not use the words 'or', 'either', or 'alternatively'. "
+                        "Do not combine a clubface adjustment with a path, loft, "
+                        "tee, or ball-position change. Keep the same required JSON "
+                        "shape. Also address: "
+                        + "; ".join(previous_violations)
+                        + "."
+                    ),
+                }
+            )
+        response = _ollama_json(
+            "/api/chat",
+            {
+                "model": model.strip(),
+                "stream": False,
+                "format": COACHING_SCHEMA,
+                "options": {"temperature": 0, "num_predict": 256},
+                "messages": messages,
+            },
+        )
+        message = response.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, str):
+            raise RuntimeError("Ollama did not return a coaching response.")
+        try:
+            result = json.loads(content)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("Ollama returned malformed coaching JSON.") from exc
+        if not isinstance(result, dict) or any(
+            key not in result for key in COACHING_SCHEMA["required"]
+        ):
+            raise RuntimeError("Ollama returned an incomplete coaching response.")
+        if (
+            result["fix_type"]
+            not in COACHING_SCHEMA["properties"]["fix_type"]["enum"]
+        ):
+            raise RuntimeError("Ollama returned an unsupported type of swing fix.")
+        if not all(
+            isinstance(result[key], str)
+            for key in ("fault", "cause", "fix", "next_gain")
+        ) or not isinstance(result["good_range"], bool):
+            raise RuntimeError("Ollama returned a coaching response in the wrong format.")
+
+        violations = []
+        if not result["fault"].strip() or not result["cause"].strip() or not result["fix"].strip():
+            violations.append("fault, cause, and fix must not be empty")
+        fix = result["fix"].lower()
+        if (
+            " or " in fix
+            or "either " in fix
+            or "alternatively" in fix
+            or fix.count(".") > 4
+        ):
+            violations.append("fix must contain exactly one action and no alternatives")
+        category_terms = {
+            "tee height": ("tee",),
+            "ball position": ("ball",),
+            "dynamic loft": ("loft",),
+            "club path": ("path",),
+            "grip": ("grip",),
+            "tempo": ("tempo",),
+        }[result["fix_type"]]
+        if not any(term in fix for term in category_terms):
+            violations.append("fix must match its selected fix_type")
+        if result["good_range"]:
+            stagnant_phrases = ("maintain", "keep current", "continue current", "no change")
+            next_gain = result["next_gain"].lower()
+            if not next_gain:
+                violations.append("next_gain must name one marginal improvement")
+            if any(phrase in fix or phrase in next_gain for phrase in stagnant_phrases):
+                violations.append("a good-range fix must change something, not maintain it")
+            if not any(term in next_gain for term in category_terms):
+                violations.append("next_gain must match the selected fix_type")
+        elif "good range" in result["fault"].lower():
+            violations.append("fault must not say good range when good_range is false")
+        if not violations:
+            if result["good_range"]:
+                result["fault"] = f"Already in a good range for your {club}."
+            else:
+                result["next_gain"] = ""
+            return result
+        if attempt == 2:
+            raise RuntimeError(
+                "Ollama could not produce an actionable coaching response: "
+                + "; ".join(violations)
+            )
+        previous_violations = violations
+        previous_response = content
+    raise RuntimeError("Ollama did not return a coaching response.")
