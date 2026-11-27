@@ -204,6 +204,17 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(json.loads(response.read())["club"], "7 Iron")
         self.assertEqual(self.state.selected_club, "7 Iron")
 
+        request = Request(
+            f"{self.base_url}/api/settings",
+            data=json.dumps({"model": " qwen3:8b "}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(request, timeout=3) as response:
+            body = json.loads(response.read())
+        self.assertEqual(body, {"club": "7 Iron", "model": "qwen3:8b"})
+        self.assertEqual(self.state.selected_model, "qwen3:8b")
+
     def test_manual_analysis_submission_queues_normalized_shot(self):
         request = Request(
             f"{self.base_url}/api/analyze",

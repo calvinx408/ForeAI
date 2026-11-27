@@ -61,6 +61,7 @@ def answer_followup(context: dict[str, Any], question: str) -> str:
         {
             "model": context["model"],
             "stream": False,
+            "think": False,
             "options": {"temperature": 0.2, "num_predict": 400},
             "messages": messages,
         },

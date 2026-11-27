@@ -204,11 +204,25 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
                 raise ShotDataError("Request body must be a JSON object.")
             if self.path == "/api/settings":
                 club = payload.get("club")
-                if not isinstance(club, str) or club not in CLUB_CODES:
+                model = payload.get("model")
+                if club is None and model is None:
+                    raise ShotDataError("Send a club or a model to change.")
+                if club is not None and (not isinstance(club, str) or club not in CLUB_CODES):
                     raise ShotDataError("Choose a supported golf club.")
+                if model is not None and (
+                    not isinstance(model, str) or not model.strip() or len(model) > 120
+                ):
+                    raise ShotDataError("Enter a valid Ollama model name.")
                 with self.state.lock:
-                    self.state.selected_club = club
-                self._send_json(200, {"club": club})
+                    if club is not None:
+                        self.state.selected_club = club
+                    if model is not None:
+                        self.state.selected_model = model.strip()
+                    current = {
+                        "club": self.state.selected_club,
+                        "model": self.state.selected_model,
+                    }
+                self._send_json(200, current)
                 return
             shot = normalize_shot(payload.get("shot", payload))
             model = payload.get("model", DEFAULT_MODEL)

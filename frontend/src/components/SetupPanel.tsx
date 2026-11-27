@@ -49,20 +49,19 @@ export default function SetupPanel({
 
       <label className="field">
         <span className="field-label">Ollama model</span>
-        <input
-          list="installed-models"
-          value={model}
-          autoComplete="off"
-          onChange={(event) => onModelChange(event.target.value)}
-        />
-        <datalist id="installed-models">
+        <select value={model} onChange={(event) => onModelChange(event.target.value)}>
+          {!installed.includes(model) && (
+            <option value={model}>{model} (not installed)</option>
+          )}
           {installed.map((name) => (
-            <option key={name} value={name} />
+            <option key={name} value={name}>
+              {name}
+            </option>
           ))}
-        </datalist>
+        </select>
       </label>
       <p className="muted small">
-        Not installed yet? Run <code>ollama pull {model || "qwen3-coder:30b"}</code>.
+        Not installed yet? Run <code>ollama pull {model || "qwen3:8b"}</code>.
       </p>
 
       <div className="connect-box">

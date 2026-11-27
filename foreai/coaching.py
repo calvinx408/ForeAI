@@ -131,8 +131,10 @@ def analyze_with_ollama(
             {
                 "model": model.strip(),
                 "stream": False,
+                "think": False,
                 "format": COACHING_SCHEMA,
-                "options": {"temperature": 0, "num_predict": 256},
+                # Retries need some variation, or a deterministic model repeats itself.
+                "options": {"temperature": 0 if attempt == 0 else 0.5, "num_predict": 256},
                 "messages": messages,
             },
         )
@@ -179,7 +181,9 @@ def analyze_with_ollama(
             "tempo": ("tempo",),
         }[result["fix_type"]]
         if not any(term in fix for term in category_terms):
-            violations.append("fix must match its selected fix_type")
+            violations.append(
+                f"fix must match its selected fix_type by using the word '{category_terms[0]}'"
+            )
         if result["good_range"]:
             stagnant_phrases = ("maintain", "keep current", "continue current", "no change")
             next_gain = result["next_gain"].lower()

@@ -12,7 +12,7 @@ import type {
   StatusResponse,
 } from "./types";
 
-const DEFAULT_MODEL = "qwen3-coder:30b";
+const DEFAULT_MODEL = "qwen3:8b";
 
 export default function App() {
   const [status, setStatus] = useState<StatusResponse | null>(null);
@@ -66,6 +66,10 @@ export default function App() {
 
   useEffect(() => {
     localStorage.setItem("foreai-model", model);
+    // Uneekor shots are analyzed on the server, so it needs to know the choice too.
+    postJson("/api/settings", { model }).catch(() => {
+      // The status banner already reports connection problems.
+    });
   }, [model]);
 
   async function submitFeedback(shotId: string, feedback: FeedbackInput): Promise<void> {

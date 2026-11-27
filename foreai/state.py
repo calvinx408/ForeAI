@@ -16,6 +16,7 @@ class AppState:
         self.lock = threading.Lock()
         self.shots: list[dict[str, Any]] = []
         self.selected_club = "Driver"
+        self.selected_model = DEFAULT_MODEL
 
     def add_shot(
         self,

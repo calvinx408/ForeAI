@@ -19,7 +19,7 @@ UNEEKOR_SHOT_DIR = Path(
     )
 )
 
-DEFAULT_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3-coder:30b")
+DEFAULT_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3:8b")
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 

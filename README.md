@@ -8,7 +8,7 @@ It works with the Uneekor EYE MINI and EYE MINI LITE through Uneekor VIEW. You d
 
 - Windows, with **Uneekor VIEW on the same PC** as ForeAI. VIEW saves shots to a folder on that PC, and ForeAI reads that folder.
 - Python 3.10 or newer
-- [Ollama for Windows](https://ollama.com/download) and a model, for example `qwen3-coder:30b`
+- [Ollama for Windows](https://ollama.com/download) and a model, for example `qwen3:8b`
 
 ## Start
 
@@ -17,7 +17,7 @@ Double-click `start-foreai.bat`. It starts ForeAI and opens <http://127.0.0.1:87
 Or, in PowerShell from this folder:
 
 ```powershell
-ollama pull qwen3-coder:30b
+ollama pull qwen3:8b
 python app.py
 ```
 

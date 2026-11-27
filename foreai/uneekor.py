@@ -124,7 +124,8 @@ class ShotFolderWatcher(threading.Thread):
                     continue
                 with self.state.lock:
                     club = self.state.selected_club
-                self.state.add_shot(shot, device=DEVICE_NAME, club=club)
+                    model = self.state.selected_model
+                self.state.add_shot(shot, device=DEVICE_NAME, model=model, club=club)
                 self.shots_found += 1
                 self.last_shot = name
             self.stopping.wait(self.poll_seconds)
