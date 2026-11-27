@@ -1,4 +1,5 @@
 import type { StatusResponse } from "../types";
+import Logo from "./Logo";
 
 interface HeaderProps {
   status: StatusResponse | null;
@@ -44,9 +45,9 @@ export default function Header({ status, statusError }: HeaderProps) {
   return (
     <header className="topbar">
       <div className="brand">
-        <div className="brand-mark" aria-hidden="true">F</div>
+        <Logo />
         <div>
-          <h1>ForeAI</h1>
+          <h1>Fore<span className="brand-ai">AI</span></h1>
           <p>Local swing coach · your data stays on this computer</p>
         </div>
       </div>
