@@ -23,9 +23,6 @@ export default function SetupPanel({
   model,
   onModelChange,
 }: SetupPanelProps) {
-  const address = status
-    ? `${status.openconnect.host === "0.0.0.0" ? status.openconnect.lan_ip : status.openconnect.host}:${status.openconnect.port}`
-    : "…";
   const installed = status?.ollama.models ?? [];
 
   return (
@@ -69,13 +66,18 @@ export default function SetupPanel({
       </p>
 
       <div className="connect-box">
-        <p className="field-label">Connect your monitor</p>
-        <p className="small">In the companion app, choose GSPro / OpenConnect and set the server to</p>
-        <code className="address">{address}</code>
-        <p className="muted small">
-          Works with MLM2PRO and Uneekor EYE MINI when their companion app supports a custom
-          OpenConnect server. No Bluetooth or USB connection is used.
+        <p className="field-label">Uneekor VIEW</p>
+        <p className="small">
+          Keep Uneekor VIEW open on this PC. ForeAI reads each shot from VIEW's
+          shot folder as it's saved, so there's nothing to export or type.
         </p>
+        <code className="address">{status?.uneekor.folder || "Looking for the shot folder…"}</code>
+        {status && !status.uneekor.found && (
+          <p className="alert small">
+            This folder doesn't exist yet. Start Uneekor VIEW and hit a shot, or run
+            ForeAI with --shot-dir to point at a different folder.
+          </p>
+        )}
       </div>
     </section>
   );

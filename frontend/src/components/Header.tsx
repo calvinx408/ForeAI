@@ -13,17 +13,21 @@ interface Pill {
 }
 
 export default function Header({ status, statusError }: HeaderProps) {
-  const oc = status?.openconnect;
+  const uneekor = status?.uneekor;
   const ollama = status?.ollama;
 
-  let openconnectPill: Pill = { tone: "pending", text: "Checking monitor link…" };
-  if (oc) {
-    openconnectPill = oc.clients
-      ? {
-          tone: "ok",
-          text: `Monitor connected${oc.last_device ? ` · ${oc.last_device}` : ""}`,
-        }
-      : { tone: "idle", text: `Waiting for monitor · port ${oc.port}` };
+  let uneekorPill: Pill = { tone: "pending", text: "Checking Uneekor VIEW…" };
+  if (uneekor) {
+    if (!uneekor.found) {
+      uneekorPill = { tone: "bad", text: "Uneekor VIEW folder not found" };
+    } else if (uneekor.shots_found > 0) {
+      uneekorPill = {
+        tone: "ok",
+        text: `Uneekor VIEW · ${uneekor.shots_found} shot${uneekor.shots_found === 1 ? "" : "s"} today`,
+      };
+    } else {
+      uneekorPill = { tone: "idle", text: "Watching Uneekor VIEW" };
+    }
   }
 
   let ollamaPill: Pill = { tone: "pending", text: "Checking Ollama…" };
@@ -47,7 +51,7 @@ export default function Header({ status, statusError }: HeaderProps) {
         </div>
       </div>
       <div className="pills">
-        <StatusPill {...openconnectPill} />
+        <StatusPill {...uneekorPill} />
         <StatusPill {...ollamaPill} />
       </div>
     </header>

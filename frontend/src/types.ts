@@ -13,6 +13,7 @@ export type MetricKey =
   | "spin_axis"
   | "dynamic_loft"
   | "angle_of_attack"
+  | "club_path"
   | "face_to_path"
   | "club_speed"
   | "carry_distance";
@@ -80,12 +81,11 @@ export interface StatusResponse {
     models: string[];
     error?: string;
   };
-  openconnect: {
-    host: string;
-    port: number;
-    lan_ip: string;
-    clients: number;
-    last_device: string;
+  uneekor: {
+    folder: string;
+    found: boolean;
+    shots_found: number;
+    last_shot: string;
     club: Club;
   };
 }

@@ -43,5 +43,6 @@ export const METRICS: readonly MetricDef[] = [
   { key: "spin_axis", label: "Spin axis", unit: "°" },
   { key: "dynamic_loft", label: "Dynamic loft", unit: "°" },
   { key: "angle_of_attack", label: "Attack angle", unit: "°" },
+  { key: "club_path", label: "Club path", unit: "°" },
   { key: "face_to_path", label: "Face to path", unit: "°" },
 ];

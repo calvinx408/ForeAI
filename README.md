@@ -1,62 +1,104 @@
-# ForeAI — local golf swing coach
+# ForeAI — local golf swing coach for Uneekor
 
-ForeAI receives shot data from a launch monitor, asks a locally running Ollama model for one high-impact coaching priority, and displays the result in a local web page. Shot data is not sent to a cloud service.
+ForeAI watches the shot folder that Uneekor VIEW writes on your PC. When a shot is saved, ForeAI reads its numbers, asks a locally running Ollama model for one high-impact coaching priority, and shows the result in a local web page. Nothing is sent to a cloud service.
+
+It works with the Uneekor EYE MINI and EYE MINI LITE through Uneekor VIEW. You don't export anything or type shot numbers.
 
 ## Requirements
 
+- Windows, with **Uneekor VIEW on the same PC** as ForeAI. VIEW saves shots to a folder on that PC, and ForeAI reads that folder.
 - Python 3.10 or newer
-- [Ollama for Windows](https://ollama.com/download)
-- An Ollama model, for example `qwen3-coder:30b`
-- A launch-monitor companion app that supports GSPro OpenConnect v1 and lets you choose the OpenConnect server
+- [Ollama for Windows](https://ollama.com/download) and a model, for example `qwen3-coder:30b`
 
 ## Start
 
-In PowerShell, from this folder:
+Double-click `start-foreai.bat`. It starts ForeAI and opens <http://127.0.0.1:8765>.
+
+Or, in PowerShell from this folder:
 
 ```powershell
 ollama pull qwen3-coder:30b
 python app.py
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). The app listens for GSPro OpenConnect v1 clients on TCP port 921 and for the web UI on localhost port 8765. Set the monitor's GSPro/OpenConnect target to this PC's LAN IP on port 921; the app prints the LAN address when it starts.
+Keep Uneekor VIEW open. Hit a shot, and it appears in the **Recent shots** list within a few seconds.
 
-Choose the club in the web UI before hitting. The selected club is included in the Ollama coaching input and sent in the GSPro-style player-information response.
+Choose the club you're using in the **Setup** panel. Each new shot is labeled with that club.
 
-If needed, choose a different port with `python app.py --openconnect-port 1921`. The monitor must use the same port. To use a different local Ollama URL or default model, set `OLLAMA_URL` or `OLLAMA_MODEL` before starting the app. You can also enter an installed model name in the UI.
+## How shots are read
 
-## MLM2PRO and Uneekor EYE MINI
+VIEW saves each shot as a folder under:
 
-There is no direct Bluetooth, USB, or camera connection in this app. Use each monitor's own compatible companion software to send GSPro OpenConnect v1 data to the app computer. Support depends on that software exposing a configurable OpenConnect server address. The app accepts OpenConnect JSON over TCP, handles readiness and heartbeat messages, acknowledges shots, and returns GSPro-style player information.
+```
+%USERPROFILE%\AppData\LocalLow\UNEEKOR\VIEW\ShotData\<shot number>\
+```
 
-The app is an OpenConnect endpoint on port 921; it does not forward shots to a simultaneously running GSPro Connect listener. Close any other program using that port before starting ForeAI. Windows Firewall may ask permission for the listener; allow it only on the private network used by the launch monitor. Do not expose the unauthenticated OpenConnect listener to public networks.
+ForeAI reads `shotinfo_ai.json` from each new folder. It waits for the file to finish writing, converts the values to mph and yards, and skips any value VIEW didn't measure.
 
-## Shot fields
+- Shots already in the folder when ForeAI starts are **not** imported. Only new shots are coached.
+- If the folder is somewhere else, set `UNEEKOR_SHOT_DIR` or start with `python app.py --shot-dir "<folder>"`.
+- The status pill at the top shows whether the folder was found and how many shots ForeAI has read.
 
-The manual form accepts either the coaching field names (`ball_speed`, `launch_angle`, `spin_rate`, `spin_axis`, `dynamic_loft`, `angle_of_attack`, `face_to_path`, `club_speed`, `carry_distance`) or GSPro OpenConnect v1 `BallData` and `ClubData` fields. Missing values are kept as `null`; the model is instructed not to invent them. At least two measured fields, including ball speed or carry distance, are required.
+### Fields
 
-For GSPro v1, face-to-path is calculated as `FaceToTarget - Path` when both values are present. If total spin is absent, spin rate is calculated from backspin and sidespin.
+| Shown on each shot | From VIEW |
+|---|---|
+| Carry, ball speed, club speed | `carry`, `ball_speed`, `club_speed` |
+| Launch | `launch_angle` |
+| Spin, spin axis | `total` (or back and side spin), and the angle of back and side spin |
+| Attack angle, club path | `club_attack_angle`, `club_path` |
 
-For fully measured driver shots, broad ball-speed ratio, launch, spin, loft, attack-angle, and direction ranges provide a guardrail against the model calling normal values faults. Shots outside those ranges and shots with other clubs are assessed by the selected Ollama model.
+The EYE MINI LITE doesn't measure **dynamic loft** or **face to path**. ForeAI leaves them out, and the coach works from the other numbers.
 
-## Feedback on each shot
+## Feedback and questions
 
-Every coached shot has a "Was this coaching useful?" control. Choosing "Not really" opens quick reasons and an optional note. Feedback is stored with the shot in the open session and appended to `feedback.jsonl` in this folder, one JSON line per shot, so you can review what the coach got wrong later. That file is listed in `.gitignore`.
+Each coached shot has two tools below the coaching:
 
-## Web interface (React)
+- **Was this coaching useful?** Yes, or Not really with reasons and an optional note. Feedback is saved in `feedback.jsonl` in this folder, which is listed in `.gitignore`.
+- **Ask about this shot.** Ask a question in your own words, or use a quick question. The coach answers using that shot's numbers and the coaching already given. Questions are kept in memory until ForeAI restarts.
 
-The interface is a React app in `frontend/`. The built files are committed in `static/`, so `python app.py` runs without Node. To change the interface:
+## Test a shot without VIEW
+
+The **Test a shot** panel accepts shot data as JSON, using ForeAI field names. It's useful for checking that coaching works when VIEW isn't running. It's the only manual input, and nothing else depends on it.
+
+## Web interface (React and TypeScript)
+
+The interface is in `frontend/`. The built files are committed in `static/`, so `python app.py` runs without Node.
 
 ```powershell
 cd frontend
 npm install
 npm run dev      # hot-reloading UI at http://localhost:5173, forwards /api to the Python app
-npm run build    # writes the production build into static/
+npm run build    # type-checks, then writes the production build into static/
+npm test         # frontend tests
 ```
 
-Run `npm run build` again after editing UI code, then reload the page.
+Run `npm run build` again after changing UI code, then reload the page.
+
+## Project layout
+
+```
+app.py              entry point: starts the shot watcher and the web app
+foreai/
+  config.py         paths, limits, and defaults
+  prompts.py        instructions for the coaching model
+  shots.py          shot field names and validation (for the test panel)
+  uneekor.py        reads VIEW's shot folder and converts units
+  coaching.py       coaching rules, the Ollama request, and answer checks
+  ollama.py         Ollama client and follow-up answers
+  state.py          recent shots, coaching, feedback, and questions
+  feedback.py       feedback validation and feedback.jsonl
+  web.py            HTTP routes
+frontend/           React + TypeScript interface
+tests/              backend tests (unittest) and Uneekor reader tests
+```
 
 ## Tests
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
+
+## Privacy
+
+ForeAI reads only files on this PC and calls only the local Ollama server. Shot data and coaching stay on this computer.

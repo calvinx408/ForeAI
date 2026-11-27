@@ -1,6 +1,6 @@
 @echo off
-rem Starts ForeAI on the default ports and opens the coach page.
-rem Monitor setting: <this PC's LAN IP>:921   Browser: http://127.0.0.1:8765
+rem Starts ForeAI for Uneekor VIEW on this PC and opens the coach page.
+rem Keep Uneekor VIEW open. Page: http://127.0.0.1:8765
 cd /d "%~dp0"
 
 where python >nul 2>nul

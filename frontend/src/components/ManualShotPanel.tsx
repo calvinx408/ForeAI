@@ -54,7 +54,7 @@ export default function ManualShotPanel({ club, model, onSubmitted }: ManualShot
     <section className="card">
       <h2>Test a shot</h2>
       <p className="muted small">
-        Paste shot data using ForeAI field names or GSPro OpenConnect v1 fields.
+        Paste shot data using ForeAI field names to test coaching without a shot from VIEW.
       </p>
       <textarea
         className="json-input"

@@ -50,6 +50,6 @@ describe("api helpers", () => {
   });
 
   it("lists every metric the backend can send", () => {
-    expect(METRICS.map((metric) => metric.key)).toHaveLength(9);
+    expect(METRICS.map((metric) => metric.key)).toHaveLength(10);
   });
 });

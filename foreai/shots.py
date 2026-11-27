@@ -89,16 +89,3 @@ def normalize_shot(payload: Any) -> dict[str, float | None]:
     if sum(value is not None for value in normalized.values()) < 2:
         raise ShotDataError("Include at least two measured shot fields.")
     return normalized
-
-def is_heartbeat(payload: dict[str, Any]) -> bool:
-    options = payload.get("ShotDataOptions", {})
-    return (
-        isinstance(options, dict) and options.get("IsHeartBeat") is True
-    ) or str(payload.get("Type", "")).lower() == "heartbeat"
-
-def is_ready_only(payload: dict[str, Any]) -> bool:
-    options = payload.get("ShotDataOptions", {})
-    ball = payload.get("BallData", {})
-    contains_ball = isinstance(options, dict) and options.get("ContainsBallData") is True
-    speed = ball.get("Speed") if isinstance(ball, dict) else None
-    return not contains_ball and _number(speed) is None and not is_heartbeat(payload)

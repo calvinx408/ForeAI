@@ -30,7 +30,7 @@ export default function App() {
       setStatus(data);
       setStatusError("");
       // First visit: adopt the club the server is already using.
-      setClub((current) => current || data.openconnect.club);
+      setClub((current) => current || data.uneekor.club);
     } catch (error) {
       setStatusError(`Could not read app status: ${errorMessage(error)}`);
     }

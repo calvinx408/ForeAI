@@ -15,6 +15,7 @@ function makeShot(overrides: Partial<ShotRecord> = {}): ShotRecord {
       spin_axis: null,
       dynamic_loft: null,
       angle_of_attack: null,
+      club_path: null,
       face_to_path: null,
       club_speed: 85,
       carry_distance: 150,

@@ -1,5 +1,4 @@
 import json
-import socket
 import tempfile
 import threading
 import time
@@ -12,7 +11,6 @@ from urllib.request import Request, urlopen
 
 import foreai.coaching as coaching
 import foreai.feedback as feedback
-import foreai.monitor as monitor
 import foreai.ollama as ollama_mod
 import foreai.shots as shots
 import foreai.state as state_mod
@@ -99,57 +97,6 @@ class NormalizeShotTests(unittest.TestCase):
             shots.normalize_shot({"launch_angle": 12, "spin_rate": 2000})
 
 
-class OpenConnectTests(unittest.TestCase):
-    def test_listener_acknowledges_heartbeat_ready_and_shot(self):
-        state = state_mod.AppState()
-        state.selected_club = "7 Iron"
-        server = monitor.OpenConnectServer(state, "127.0.0.1", 0)
-        server.start()
-        try:
-            with socket.create_connection(("127.0.0.1", server.port), timeout=3) as client:
-                client.settimeout(3)
-                stream = client.makefile("rb")
-                client.sendall(
-                    b'{"ShotDataOptions":{"IsHeartBeat":true}}'
-                    b'{"ShotDataOptions":{"ContainsBallData":false}}'
-                )
-                self.assertEqual(json.loads(stream.readline())["Message"], "HeartBeat")
-                player = json.loads(stream.readline())
-                self.assertEqual(player["Code"], 201)
-                self.assertEqual(player["Player"]["Club"], "7I")
-                client.sendall(
-                    b'{"DeviceID":"Test monitor","BallData":{"Speed":100,"VLA":12}}'
-                )
-                self.assertEqual(json.loads(stream.readline())["Code"], 200)
-                self.assertEqual(state.snapshot()[0]["device"], "Test monitor")
-                self.assertEqual(state.snapshot()[0]["club"], "7 Iron")
-        finally:
-            server.stop()
-            server.join(timeout=3)
-
-    def test_splits_multiple_json_messages_across_chunks(self):
-        first = b'{"a":"escaped \\" brace }","nested":{"x":1}}'
-        second = b'{"b":2}'
-        messages, remainder = monitor.extract_json_objects(first[:15])
-        self.assertEqual(messages, [])
-        messages, remainder = monitor.extract_json_objects(remainder + first[15:] + second[:3])
-        self.assertEqual(messages, [first])
-        messages, remainder = monitor.extract_json_objects(remainder + second[3:])
-        self.assertEqual(messages, [second])
-        self.assertEqual(remainder, b"")
-        self.assertEqual(json.loads(messages[0]), {"b": 2})
-
-    def test_identifies_heartbeat_and_ready_messages(self):
-        self.assertTrue(shots.is_heartbeat({"ShotDataOptions": {"IsHeartBeat": True}}))
-        self.assertFalse(shots.is_ready_only({"ShotDataOptions": {"IsHeartBeat": True}}))
-        self.assertTrue(shots.is_ready_only({"ShotDataOptions": {"ContainsBallData": False}}))
-        self.assertFalse(
-            shots.is_ready_only(
-                {"ShotDataOptions": {"ContainsBallData": True}, "BallData": {"Speed": 100}}
-            )
-        )
-
-
 class OllamaTests(unittest.TestCase):
     @patch("foreai.coaching._ollama_json")
     def test_analysis_includes_club_and_validates_coaching_shape(self, mock_ollama):
@@ -222,8 +169,7 @@ class HttpTests(unittest.TestCase):
             (web.ForeAIRequestHandler,),
             {
                 "state": cls.state,
-                "openconnect_host": "0.0.0.0",
-                "openconnect_port": 921,
+                "watcher": None,
             },
         )
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -244,7 +190,8 @@ class HttpTests(unittest.TestCase):
         with patch("foreai.web._ollama_json", return_value={"models": []}):
             with urlopen(f"{self.base_url}/api/status", timeout=3) as response:
                 status = json.loads(response.read())
-        self.assertTrue(status["openconnect"]["lan_ip"])
+        self.assertIn("uneekor", status)
+        self.assertNotIn("openconnect", status)
         self.assertEqual(status["ollama"]["models"], [])
 
         request = Request(

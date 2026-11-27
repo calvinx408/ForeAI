@@ -18,10 +18,10 @@ from foreai.config import (
     WEB_ROOT,
 )
 from foreai.feedback import append_feedback_log, validate_feedback
-from foreai.monitor import local_ipv4
 from foreai.ollama import _ollama_json, answer_followup
 from foreai.shots import ShotDataError, normalize_shot
 from foreai.state import AppState
+from foreai.uneekor import ShotFolderWatcher
 
 
 SHOT_FEEDBACK_PATH = re.compile(r"/api/shots/([0-9a-f-]{36})/feedback")
@@ -30,8 +30,7 @@ SHOT_ASK_PATH = re.compile(r"/api/shots/([0-9a-f-]{36})/ask")
 
 class ForeAIRequestHandler(BaseHTTPRequestHandler):
     state: AppState
-    openconnect_host: str
-    openconnect_port: int
+    watcher: ShotFolderWatcher | None = None
 
     def log_message(self, format: str, *args: Any) -> None:
         print(f"[http] {self.address_string()} - {format % args}")
@@ -58,19 +57,17 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
             except (RuntimeError, urllib.error.URLError) as exc:
                 ollama = {"connected": False, "models": [], "error": str(exc)}
             with self.state.lock:
-                clients = self.state.openconnect_clients
-                last_device = self.state.last_device
                 club = self.state.selected_club
+            watcher = self.watcher
             self._send_json(
                 200,
                 {
                     "ollama": ollama,
-                    "openconnect": {
-                        "host": self.openconnect_host,
-                        "port": self.openconnect_port,
-                        "lan_ip": local_ipv4(),
-                        "clients": clients,
-                        "last_device": last_device,
+                    "uneekor": {
+                        "folder": str(watcher.folder) if watcher else "",
+                        "found": bool(watcher and watcher.folder.is_dir()),
+                        "shots_found": watcher.shots_found if watcher else 0,
+                        "last_shot": watcher.last_shot if watcher else "",
                         "club": club,
                     },
                 },

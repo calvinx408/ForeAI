@@ -15,8 +15,6 @@ class AppState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.shots: list[dict[str, Any]] = []
-        self.openconnect_clients = 0
-        self.last_device = ""
         self.selected_club = "Driver"
 
     def add_shot(

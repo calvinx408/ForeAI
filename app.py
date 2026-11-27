@@ -1,4 +1,4 @@
-"""ForeAI entry point: starts the OpenConnect listener and the local web app.
+"""ForeAI entry point: watches Uneekor VIEW's shot folder and serves the local web app.
 
 Run with: python app.py
 """
@@ -7,55 +7,41 @@ from __future__ import annotations
 
 import argparse
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
-from foreai.config import DEFAULT_MODEL, OLLAMA_URL
-from foreai.monitor import OpenConnectServer, local_ipv4
+from foreai.config import DEFAULT_MODEL, OLLAMA_URL, UNEEKOR_SHOT_DIR
 from foreai.state import AppState
+from foreai.uneekor import ShotFolderWatcher
 from foreai.web import ForeAIRequestHandler
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Local Ollama golf swing coach")
+    parser = argparse.ArgumentParser(description="Local Ollama golf swing coach for Uneekor VIEW")
     parser.add_argument("--http-host", default="127.0.0.1")
     parser.add_argument("--http-port", type=int, default=8765)
-    parser.add_argument("--openconnect-host", default="0.0.0.0")
-    parser.add_argument("--openconnect-port", type=int, default=921)
+    parser.add_argument(
+        "--shot-dir",
+        type=Path,
+        default=UNEEKOR_SHOT_DIR,
+        help="Uneekor VIEW ShotData folder to watch",
+    )
     args = parser.parse_args()
 
     state = AppState()
-    try:
-        openconnect = OpenConnectServer(
-            state, args.openconnect_host, args.openconnect_port
-        )
-    except OSError as exc:
-        raise SystemExit(
-            f"Could not start the OpenConnect listener on "
-            f"{args.openconnect_host}:{args.openconnect_port}: {exc}. "
-            "Close other software using that port or choose another port."
-        ) from exc
-
-    handler = type(
-        "ForeAIHandler",
-        (ForeAIRequestHandler,),
-        {
-            "state": state,
-            "openconnect_host": args.openconnect_host,
-            "openconnect_port": args.openconnect_port,
-        },
-    )
+    watcher = ShotFolderWatcher(state, args.shot_dir)
+    handler = type("ForeAIHandler", (ForeAIRequestHandler,), {"state": state, "watcher": watcher})
     try:
         http_server = ThreadingHTTPServer((args.http_host, args.http_port), handler)
     except OSError as exc:
-        openconnect.stop()
         raise SystemExit(f"Could not start the local web app: {exc}") from exc
 
-    openconnect.start()
+    watcher.start()
     print(f"ForeAI coach: http://{args.http_host}:{args.http_port}")
-    print(
-        "OpenConnect v1: "
-        f"{local_ipv4()}:{args.openconnect_port} "
-        f"(listening on {args.openconnect_host})"
-    )
+    if args.shot_dir.is_dir():
+        print(f"Watching Uneekor VIEW shots in: {args.shot_dir}")
+    else:
+        print(f"Uneekor VIEW shot folder not found: {args.shot_dir}")
+        print("Start Uneekor VIEW once so it creates the folder, or pass --shot-dir.")
     print(f"Ollama: {OLLAMA_URL} (default model: {DEFAULT_MODEL})")
     try:
         http_server.serve_forever()
@@ -63,7 +49,7 @@ def main() -> None:
         print("\nStopping ForeAI.")
     finally:
         http_server.server_close()
-        openconnect.stop()
+        watcher.stop()
 
 
 if __name__ == "__main__":

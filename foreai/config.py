@@ -12,7 +12,12 @@ WEB_ROOT = ROOT / "static"
 
 MAX_REQUEST_BYTES = 1_000_000
 
-MAX_OPENCONNECT_BUFFER = 1_000_000
+UNEEKOR_SHOT_DIR = Path(
+    os.environ.get(
+        "UNEEKOR_SHOT_DIR",
+        Path.home() / "AppData" / "LocalLow" / "UNEEKOR" / "VIEW" / "ShotData",
+    )
+)
 
 DEFAULT_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3-coder:30b")
 
