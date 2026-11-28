@@ -89,3 +89,27 @@ export interface StatusResponse {
     club: Club;
   };
 }
+
+export interface SavedShot {
+  number: string;
+  club: string;
+  shot_time: string;
+  session_id: string;
+  session_name: string;
+  shot: ShotData;
+}
+
+export interface SessionSummary {
+  id: string;
+  name: string;
+  started: string;
+  count: number;
+}
+
+export interface SessionsResponse {
+  sessions: SessionSummary[];
+}
+
+export interface SessionShotsResponse {
+  shots: SavedShot[];
+}

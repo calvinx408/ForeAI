@@ -6,7 +6,9 @@ import json
 import re
 import urllib.error
 from datetime import datetime
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler
+from urllib.parse import unquote
 from typing import Any
 
 from foreai.config import (
@@ -17,6 +19,7 @@ from foreai.config import (
     MAX_REQUEST_BYTES,
     WEB_ROOT,
 )
+from foreai import history
 from foreai.feedback import append_feedback_log, validate_feedback
 from foreai.ollama import _ollama_json, answer_followup
 from foreai.shots import ShotDataError, normalize_shot
@@ -27,10 +30,13 @@ from foreai.uneekor import ShotFolderWatcher
 SHOT_FEEDBACK_PATH = re.compile(r"/api/shots/([0-9a-f-]{36})/feedback")
 
 SHOT_ASK_PATH = re.compile(r"/api/shots/([0-9a-f-]{36})/ask")
+HISTORY_COACH_PATH = re.compile(r"/api/history/(\d+)/coach")
+SESSION_SHOTS_PATH = re.compile(r"/api/sessions/([^/]+)/shots")
 
 class ForeAIRequestHandler(BaseHTTPRequestHandler):
     state: AppState
     watcher: ShotFolderWatcher | None = None
+    shot_dir: Path
 
     def log_message(self, format: str, *args: Any) -> None:
         print(f"[http] {self.address_string()} - {format % args}")
@@ -75,6 +81,14 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/shots":
             self._send_json(200, {"shots": self.state.snapshot()})
+            return
+        if self.path == "/api/sessions":
+            self._send_json(200, {"sessions": history.sessions(self.shot_dir)})
+            return
+        session_match = SESSION_SHOTS_PATH.fullmatch(self.path)
+        if session_match:
+            session_id = unquote(session_match.group(1))
+            self._send_json(200, {"shots": history.session_shots(self.shot_dir, session_id)})
             return
         if self.path.startswith("/assets/"):
             self._send_asset(self.path[len("/assets/"):])
@@ -178,7 +192,27 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_json(200, {"id": shot_id, "turn": turn})
 
+    def _handle_history_coach(self, number: str) -> None:
+        summary = history.read_shot(self.shot_dir / number)
+        if summary is None:
+            self._send_json(404, {"error": "That saved shot couldn't be read from VIEW's folder."})
+            return
+        with self.state.lock:
+            selected = self.state.selected_club
+        club = summary["club"] if summary["club"] in CLUB_CODES else selected
+        record = self.state.add_shot(
+            summary["shot"],
+            device=f"Uneekor VIEW (saved shot {number})",
+            model=DEFAULT_MODEL,
+            club=club,
+        )
+        self._send_json(202, {"id": record["id"], "status": record["status"]})
+
     def do_POST(self) -> None:
+        coach_match = HISTORY_COACH_PATH.fullmatch(self.path)
+        if coach_match:
+            self._handle_history_coach(coach_match.group(1))
+            return
         feedback_match = SHOT_FEEDBACK_PATH.fullmatch(self.path)
         if feedback_match:
             self._handle_feedback(feedback_match.group(1))

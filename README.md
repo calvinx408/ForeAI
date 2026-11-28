@@ -25,6 +25,37 @@ Keep Uneekor VIEW open. Hit a shot, and it appears in the **Recent shots** list 
 
 Choose the club you're using in the **Setup** panel. Each new shot is labeled with that club.
 
+## Choosing a model
+
+ForeAI sends each shot to an Ollama model and asks for one coaching priority. The model is set in the **Setup** panel, or with the `OLLAMA_MODEL` environment variable. The default is `qwen3:8b`.
+
+The model has to fit in the graphics card's memory (VRAM). If it doesn't fit, Ollama splits it between the card and system memory, which is much slower.
+
+| Model | Download | Use it when |
+|---|---|---|
+| `qwen3:8b` | about 5 GB | Default. Fits in an 8 GB GPU. |
+| `qwen3:4b` | about 2.5 GB | Use this if `ollama ps` shows a CPU/GPU split on `qwen3:8b`. |
+| `qwen3-coder:30b` | about 18 GB | Needs much more VRAM and RAM than most PCs have. Slow on an 8 GB GPU. |
+
+To check how a model is running, start a coaching request, then run:
+
+```powershell
+ollama ps
+```
+
+- **`100% GPU`** means the whole model is on the card, which is what you want.
+- **`CPU/GPU` split** means part of it is in system memory. Try a smaller model.
+
+On an 8 GB card, a large context window can push the model out of the GPU. If `ollama ps` shows a split, set a smaller context before starting Ollama. Coaching needs only a short prompt:
+
+```powershell
+setx OLLAMA_CONTEXT_LENGTH 4096
+```
+
+Then quit Ollama from the system tray and start it again.
+
+ForeAI turns off the model's "thinking" step for coaching and removes any leftover thinking text before reading the answer. Close other GPU-heavy programs, such as games and video editors, while you're coaching.
+
 ## How shots are read
 
 VIEW saves each shot as a folder under:

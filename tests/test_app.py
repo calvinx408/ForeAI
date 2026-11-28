@@ -119,6 +119,28 @@ class OllamaTests(unittest.TestCase):
             json.loads(request["messages"][1]["content"])["club"], "7 Iron"
         )
 
+    @patch("foreai.coaching._ollama_json")
+    def test_coaching_turns_thinking_off_and_ignores_leftover_thinking(self, mock_ollama):
+        answer = {
+            "fault": "Tempo is rushed",
+            "cause": "The swing starts too fast.",
+            "fix_type": "tempo",
+            "fix": "Set a steady tempo by counting one-two-three on the backswing.",
+            "good_range": False,
+            "next_gain": "",
+        }
+        reply = "<think>Let me reason about this shot.</think>\n" + json.dumps(answer)
+        mock_ollama.return_value = {"message": {"content": reply}}
+
+        result = coaching.analyze_with_ollama({"ball_speed": 100}, "test-model", "7 Iron")
+
+        self.assertEqual(result, answer)
+        self.assertIs(mock_ollama.call_args.args[1]["think"], False)
+
+    def test_strip_thinking_removes_reasoning_only(self):
+        self.assertEqual(ollama_mod.strip_thinking("<think>a\nb</think>\nHello."), "Hello.")
+        self.assertEqual(ollama_mod.strip_thinking("No thinking here."), "No thinking here.")
+
     def test_driver_good_range_uses_one_marginal_tempo_gain(self):
         shot = {
             "ball_speed": 147.5,
@@ -170,6 +192,7 @@ class HttpTests(unittest.TestCase):
             {
                 "state": cls.state,
                 "watcher": None,
+                "shot_dir": Path(tempfile.mkdtemp()),
             },
         )
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)

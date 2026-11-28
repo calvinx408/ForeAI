@@ -29,7 +29,11 @@ def main() -> None:
 
     state = AppState()
     watcher = ShotFolderWatcher(state, args.shot_dir)
-    handler = type("ForeAIHandler", (ForeAIRequestHandler,), {"state": state, "watcher": watcher})
+    handler = type(
+        "ForeAIHandler",
+        (ForeAIRequestHandler,),
+        {"state": state, "watcher": watcher, "shot_dir": args.shot_dir},
+    )
     try:
         http_server = ThreadingHTTPServer((args.http_host, args.http_port), handler)
     except OSError as exc:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from foreai.ollama import _ollama_json
+from foreai.ollama import _ollama_json, strip_thinking
 from foreai.prompts import SYSTEM_PROMPT
 
 
@@ -143,7 +143,7 @@ def analyze_with_ollama(
         if not isinstance(content, str):
             raise RuntimeError("Ollama did not return a coaching response.")
         try:
-            result = json.loads(content)
+            result = json.loads(strip_thinking(content))
         except json.JSONDecodeError as exc:
             raise RuntimeError("Ollama returned malformed coaching JSON.") from exc
         if not isinstance(result, dict) or any(

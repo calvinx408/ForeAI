@@ -4,6 +4,7 @@ import Header from "./components/Header";
 import ShotFeed from "./components/ShotFeed";
 import SetupPanel from "./components/SetupPanel";
 import ManualShotPanel from "./components/ManualShotPanel";
+import SessionView from "./components/SessionView";
 import type {
   Club,
   FeedbackInput,
@@ -23,6 +24,7 @@ export default function App() {
     () => localStorage.getItem("foreai-model") || DEFAULT_MODEL
   );
   const [clubError, setClubError] = useState("");
+  const [view, setView] = useState<"live" | "sessions">("live");
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -82,12 +84,43 @@ export default function App() {
     await refreshShots();
   }
 
+  // Coach a saved shot: it joins Recent shots, so switch back to the live view.
+  async function coachSavedShot(number: string): Promise<void> {
+    await postJson(`/api/history/${number}/coach`, {});
+    setView("live");
+    await refreshShots();
+  }
+
   return (
     <>
       <Header status={status} statusError={statusError} />
       <main className="layout">
-        <section className="feed-column" aria-label="Recent shots">
-          <ShotFeed shots={shots} onFeedback={submitFeedback} onAsk={askAboutShot} />
+        <section className="feed-column" aria-label={view === "live" ? "Recent shots" : "Saved sessions"}>
+          <div className="view-tabs" role="tablist" aria-label="View">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "live"}
+              className={view === "live" ? "tab is-on" : "tab"}
+              onClick={() => setView("live")}
+            >
+              Recent shots
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "sessions"}
+              className={view === "sessions" ? "tab is-on" : "tab"}
+              onClick={() => setView("sessions")}
+            >
+              Sessions
+            </button>
+          </div>
+          {view === "live" ? (
+            <ShotFeed shots={shots} onFeedback={submitFeedback} onAsk={askAboutShot} />
+          ) : (
+            <SessionView onCoach={coachSavedShot} />
+          )}
         </section>
         <aside className="side-column">
           <SetupPanel

@@ -39,6 +39,14 @@ def _ollama_json(path: str, body: dict[str, Any] | None = None) -> dict[str, Any
         raise RuntimeError("Ollama returned an unexpected response.")
     return result
 
+THINKING_BLOCK = re.compile(r"<think>.*?</think>", re.DOTALL)
+
+
+def strip_thinking(text: str) -> str:
+    """Remove a model's <think>...</think> reasoning, leaving only the answer."""
+    return THINKING_BLOCK.sub("", text).strip()
+
+
 def answer_followup(context: dict[str, Any], question: str) -> str:
     history = context["followups"][-MAX_HISTORY_TURNS:]
     shot_text = json.dumps({"club": context["club"], **context["shot"]}, separators=(",", ":"))
@@ -70,7 +78,7 @@ def answer_followup(context: dict[str, Any], question: str) -> str:
     content = message.get("content") if isinstance(message, dict) else None
     if not isinstance(content, str):
         raise RuntimeError("Ollama did not return an answer.")
-    text = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+    text = strip_thinking(content)
     if not text:
         raise RuntimeError("Ollama returned an empty answer.")
     return text
