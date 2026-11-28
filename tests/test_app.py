@@ -137,6 +137,28 @@ class OllamaTests(unittest.TestCase):
         self.assertEqual(result, answer)
         self.assertIs(mock_ollama.call_args.args[1]["think"], False)
 
+    @patch("foreai.coaching._ollama_json")
+    def test_good_range_that_only_says_maintain_falls_back_instead_of_failing(self, mock_ollama):
+        answer = {
+            "fault": "Solid strike",
+            "cause": "Launch and spin are on target.",
+            "fix_type": "tempo",
+            "fix": "Maintain your current tempo through the ball.",
+            "good_range": True,
+            "next_gain": "Maintain tempo.",
+        }
+        mock_ollama.return_value = {"message": {"content": json.dumps(answer)}}
+
+        result = coaching.analyze_with_ollama({"ball_speed": 100}, "test-model", "7 Iron")
+
+        self.assertEqual(mock_ollama.call_count, 3)
+        self.assertTrue(result["good_range"])
+        self.assertEqual(result["fault"], "Already in a good range for your 7 Iron.")
+        self.assertNotIn("maintain", result["fix"].lower())
+        retry = mock_ollama.call_args.args[1]["messages"][-1]["content"]
+        self.assertIn("already in a good range", retry)
+        self.assertNotIn("more than one option", retry)
+
     def test_strip_thinking_removes_reasoning_only(self):
         self.assertEqual(ollama_mod.strip_thinking("<think>a\nb</think>\nHello."), "Hello.")
         self.assertEqual(ollama_mod.strip_thinking("No thinking here."), "No thinking here.")

@@ -36,6 +36,9 @@ export interface MetricDef {
 // Display order and labels for the measured values on each shot.
 export const METRICS: readonly MetricDef[] = [
   { key: "carry_distance", label: "Carry", unit: "yd" },
+  { key: "total_distance", label: "Total", unit: "yd" },
+  { key: "carry_side", label: "Offline (+R)", unit: "yd" },
+  { key: "start_direction", label: "Start dir (+R)", unit: "°" },
   { key: "ball_speed", label: "Ball speed", unit: "mph" },
   { key: "club_speed", label: "Club speed", unit: "mph" },
   { key: "launch_angle", label: "Launch", unit: "°" },
@@ -45,4 +48,6 @@ export const METRICS: readonly MetricDef[] = [
   { key: "angle_of_attack", label: "Attack angle", unit: "°" },
   { key: "club_path", label: "Club path", unit: "°" },
   { key: "face_to_path", label: "Face to path", unit: "°" },
+  { key: "apex", label: "Apex", unit: "ft" },
+  { key: "descent_angle", label: "Descent", unit: "°" },
 ];

@@ -20,7 +20,7 @@ interface ShotCardProps {
 
 export default function ShotCard({ shot, onFeedback, onAsk }: ShotCardProps) {
   const { analysis, status, error, shot: numbers } = shot;
-  const measured = METRICS.filter(({ key }) => numbers[key] !== null);
+  const measured = METRICS.filter(({ key }) => numbers[key] != null);
 
   return (
     <article className={`shot-card shot-${status}`}>
@@ -71,7 +71,7 @@ export default function ShotCard({ shot, onFeedback, onAsk }: ShotCardProps) {
             <div className="metric" key={key}>
               <dt>{label}</dt>
               <dd>
-                {numbers[key]}
+                {numbers[key]?.toFixed(1)}
                 <span className="unit">{unit}</span>
               </dd>
             </div>

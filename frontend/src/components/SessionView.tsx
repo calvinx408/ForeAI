@@ -14,7 +14,7 @@ function formatDate(iso: string): string {
     : "";
 }
 
-function formatNumber(value: number | null, digits = 0): string {
+function formatNumber(value: number | null, digits = 1): string {
   return value === null ? "—" : value.toFixed(digits);
 }
 
@@ -125,9 +125,9 @@ export default function SessionView({ onCoach }: SessionViewProps) {
                   <td>{formatNumber(s.carry_distance)}</td>
                   <td>{formatNumber(s.ball_speed)}</td>
                   <td>{formatNumber(smash, 2)}</td>
-                  <td>{formatNumber(s.launch_angle, 1)}°</td>
+                  <td>{formatNumber(s.launch_angle)}°</td>
                   <td>{formatNumber(s.spin_rate)}</td>
-                  <td>{formatNumber(s.club_path, 1)}°</td>
+                  <td>{formatNumber(s.club_path)}°</td>
                   <td>
                     <button
                       type="button"
