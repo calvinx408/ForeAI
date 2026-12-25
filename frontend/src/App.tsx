@@ -23,6 +23,9 @@ export default function App() {
   const [model, setModel] = useState<string>(
     () => localStorage.getItem("foreai-model") || DEFAULT_MODEL
   );
+  const [aiEnabled, setAiEnabled] = useState<boolean>(
+    () => localStorage.getItem("foreai-ai") !== "off"
+  );
   const [clubError, setClubError] = useState("");
   const [view, setView] = useState<"live" | "sessions">("live");
 
@@ -65,6 +68,13 @@ export default function App() {
       .then(() => setClubError(""))
       .catch((error: unknown) => setClubError(errorMessage(error)));
   }, [club]);
+
+  useEffect(() => {
+    localStorage.setItem("foreai-ai", aiEnabled ? "on" : "off");
+    postJson("/api/settings", { ai_enabled: aiEnabled }).catch(() => {
+      // The status banner already reports connection problems.
+    });
+  }, [aiEnabled]);
 
   useEffect(() => {
     localStorage.setItem("foreai-model", model);
@@ -130,6 +140,8 @@ export default function App() {
             clubError={clubError}
             model={model}
             onModelChange={setModel}
+            aiEnabled={aiEnabled}
+            onAiChange={setAiEnabled}
           />
           <ManualShotPanel club={club} model={model} onSubmitted={refreshShots} />
         </aside>

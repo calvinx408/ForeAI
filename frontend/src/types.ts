@@ -38,7 +38,7 @@ export interface Analysis {
   next_gain: string;
 }
 
-export type ShotStatus = "analyzing" | "complete" | "error";
+export type ShotStatus = "analyzing" | "complete" | "error" | "off";
 
 export type FeedbackReason = "fault_wrong" | "cause_unclear" | "fix_unclear" | "other";
 
@@ -58,11 +58,19 @@ export interface Turn {
   asked_at: string;
 }
 
+// Estimated from launch data, not measured. Never sent to the coach.
+export interface ShotEstimates {
+  spin_loft: number;
+  face_to_path: number;
+}
+
 export interface ShotRecord {
   id: string;
   device: string;
   club: Club;
   shot: ShotData;
+  estimates: ShotEstimates | null;
+  impact: { vertical_mm: number; horizontal_mm: number } | null;
   received_at: string;
   status: ShotStatus;
   analysis: Analysis | null;
@@ -76,6 +84,7 @@ export interface ShotsResponse {
 }
 
 export interface StatusResponse {
+  ai_enabled: boolean;
   ollama: {
     connected: boolean;
     models: string[];

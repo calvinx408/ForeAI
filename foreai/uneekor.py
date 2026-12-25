@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from foreai.config import UNEEKOR_SHOT_DIR
+from foreai.impact_estimate import estimate_impact
 from foreai.state import AppState
 
 NOT_MEASURED = 99999
@@ -125,7 +126,13 @@ class ShotFolderWatcher(threading.Thread):
                 with self.state.lock:
                     club = self.state.selected_club
                     model = self.state.selected_model
-                self.state.add_shot(shot, device=DEVICE_NAME, model=model, club=club)
+                # Estimates are kept apart from measured values so coaching never sees them.
+                estimates = None
+                if shot.get("dynamic_loft") is None or shot.get("face_to_path") is None:
+                    estimates = estimate_impact(shot, club)
+                self.state.add_shot(
+                    shot, device=DEVICE_NAME, model=model, club=club, estimates=estimates
+                )
                 self.shots_found += 1
                 self.last_shot = name
             self.stopping.wait(self.poll_seconds)

@@ -17,6 +17,7 @@ class AppState:
         self.shots: list[dict[str, Any]] = []
         self.selected_club = "Driver"
         self.selected_model = DEFAULT_MODEL
+        self.ai_enabled = True
 
     def add_shot(
         self,
@@ -24,14 +25,18 @@ class AppState:
         device: str = "Manual input",
         model: str = DEFAULT_MODEL,
         club: str = "Driver",
+        estimates: dict[str, float] | None = None,
+        impact: dict[str, float] | None = None,
     ) -> dict[str, Any]:
         record = {
             "id": str(uuid.uuid4()),
             "device": device,
             "club": club,
             "shot": shot,
+            "estimates": estimates,
+            "impact": impact,
             "received_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "status": "analyzing",
+            "status": "analyzing" if self.ai_enabled else "off",
             "analysis": None,
             "error": None,
             "feedback": None,
@@ -41,6 +46,8 @@ class AppState:
         with self.lock:
             self.shots.insert(0, record)
             del self.shots[25:]
+        if not self.ai_enabled:
+            return record
         threading.Thread(
             target=self._analyze, args=(record, model, club), daemon=True
         ).start()
@@ -65,6 +72,8 @@ class AppState:
             "device": shot["device"],
             "club": shot["club"],
             "shot": shot["shot"],
+            "estimates": shot.get("estimates"),
+            "impact": shot.get("impact"),
             "received_at": shot["received_at"],
             "status": shot["status"],
             "analysis": shot["analysis"],

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import urllib.error
 from datetime import datetime
@@ -23,6 +24,24 @@ from foreai import history
 from foreai.feedback import append_feedback_log, validate_feedback
 from foreai.ollama import _ollama_json, answer_followup
 from foreai.shots import ShotDataError, normalize_shot
+
+
+def _parse_impact(value: Any) -> dict[str, float] | None:
+    """Optional impact location, in millimetres from the sweet spot. Positive vertical is high, positive horizontal is toward the toe."""
+    if value is None:
+        return None
+    ok = (
+        isinstance(value, dict)
+        and all(
+            isinstance(value.get(key), (int, float))
+            and not isinstance(value.get(key), bool)
+            and math.isfinite(value[key])
+            for key in ("vertical_mm", "horizontal_mm")
+        )
+    )
+    if not ok:
+        raise ShotDataError("Impact needs numeric vertical_mm and horizontal_mm values.")
+    return {"vertical_mm": float(value["vertical_mm"]), "horizontal_mm": float(value["horizontal_mm"])}
 from foreai.state import AppState
 from foreai.uneekor import ShotFolderWatcher
 
@@ -69,6 +88,7 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
                 200,
                 {
                     "ollama": ollama,
+                    "ai_enabled": self.state.ai_enabled,
                     "uneekor": {
                         "folder": str(watcher.folder) if watcher else "",
                         "found": bool(watcher and watcher.folder.is_dir()),
@@ -239,8 +259,11 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
             if self.path == "/api/settings":
                 club = payload.get("club")
                 model = payload.get("model")
-                if club is None and model is None:
-                    raise ShotDataError("Send a club or a model to change.")
+                ai_enabled = payload.get("ai_enabled")
+                if club is None and model is None and ai_enabled is None:
+                    raise ShotDataError("Send a club, a model, or ai_enabled to change.")
+                if ai_enabled is not None and not isinstance(ai_enabled, bool):
+                    raise ShotDataError("ai_enabled must be true or false.")
                 if club is not None and (not isinstance(club, str) or club not in CLUB_CODES):
                     raise ShotDataError("Choose a supported golf club.")
                 if model is not None and (
@@ -252,13 +275,17 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
                         self.state.selected_club = club
                     if model is not None:
                         self.state.selected_model = model.strip()
+                    if ai_enabled is not None:
+                        self.state.ai_enabled = ai_enabled
                     current = {
                         "club": self.state.selected_club,
                         "model": self.state.selected_model,
+                        "ai_enabled": self.state.ai_enabled,
                     }
                 self._send_json(200, current)
                 return
             shot = normalize_shot(payload.get("shot", payload))
+            impact = _parse_impact(payload.get("impact"))
             model = payload.get("model", DEFAULT_MODEL)
             with self.state.lock:
                 selected_club = self.state.selected_club
@@ -273,5 +300,5 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
         except ShotDataError as exc:
             self._send_json(400, {"error": str(exc)})
             return
-        record = self.state.add_shot(shot, model=model, club=club)
+        record = self.state.add_shot(shot, model=model, club=club, impact=impact)
         self._send_json(202, {"id": record["id"], "status": record["status"]})

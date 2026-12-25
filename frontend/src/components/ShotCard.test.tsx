@@ -8,6 +8,8 @@ function makeShot(overrides: Partial<ShotRecord> = {}): ShotRecord {
     id: "11111111-2222-3333-4444-555555555555",
     device: "Uneekor",
     club: "7 Iron",
+    estimates: null,
+    impact: null,
     shot: {
       ball_speed: 120,
       launch_angle: null,

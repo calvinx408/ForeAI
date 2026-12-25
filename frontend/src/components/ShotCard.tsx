@@ -1,6 +1,7 @@
 import { METRICS } from "../api";
 import type { FeedbackInput, FixType, ShotRecord, ShotStatus } from "../types";
 import FeedbackControl from "./FeedbackControl";
+import ImpactFace from "./ImpactFace";
 import FollowUp from "./FollowUp";
 
 const FIX_LABELS: Record<FixType, string> = {
@@ -41,6 +42,10 @@ export default function ShotCard({ shot, onFeedback, onAsk }: ShotCardProps) {
         </div>
       )}
 
+      {status === "off" && (
+        <p className="muted small">Coaching is off. Turn it on in Setup to get advice for shots.</p>
+      )}
+
       {status === "error" && (
         <div className="alert" role="alert">
           <strong>Coaching failed.</strong> {error}
@@ -79,6 +84,36 @@ export default function ShotCard({ shot, onFeedback, onAsk }: ShotCardProps) {
         </dl>
       )}
 
+      {shot.impact && (
+        <div className="impact">
+          <ImpactFace impact={shot.impact} />
+        </div>
+      )}
+
+      {shot.estimates && (
+        <div className="estimates">
+          <p className="muted small">
+            Estimated from launch data, not measured by the monitor:
+          </p>
+          <dl className="metrics">
+            <div className="metric">
+              <dt>Spin loft (est.)</dt>
+              <dd>
+                {shot.estimates.spin_loft.toFixed(1)}
+                <span className="unit">°</span>
+              </dd>
+            </div>
+            <div className="metric">
+              <dt>Face to path (est.)</dt>
+              <dd>
+                {shot.estimates.face_to_path.toFixed(1)}
+                <span className="unit">°</span>
+              </dd>
+            </div>
+          </dl>
+        </div>
+      )}
+
       {analysis && (
         <FeedbackControl
           key={shot.id}
@@ -97,6 +132,7 @@ function StatusBadge({ status }: { status: ShotStatus }) {
     analyzing: "Analyzing",
     complete: "Coached",
     error: "Error",
+    off: "Coaching off",
   };
   return <span className={`status-badge status-${status}`}>{labels[status]}</span>;
 }
