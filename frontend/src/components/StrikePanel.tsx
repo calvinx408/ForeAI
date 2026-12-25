@@ -1,7 +1,7 @@
 // Experimental strike height for irons and wedges, read from VIEW's impact photo.
 import { useEffect, useState } from "react";
 import { getJson } from "../api";
-import clubFaceUrl from "../assets/club-face.png";
+import clubFaceUrl from "../assets/club-face.svg";
 import type { StrikeResponse } from "../types";
 
 const LABELS = {

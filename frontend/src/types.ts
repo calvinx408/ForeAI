@@ -6,7 +6,7 @@
 
 export type Club = string;
 
-export type MetricKey =
+export type CoreMetricKey =
   | "ball_speed"
   | "launch_angle"
   | "spin_rate"
@@ -18,8 +18,19 @@ export type MetricKey =
   | "club_speed"
   | "carry_distance";
 
-// A measured value, or null when the monitor did not report it.
-export type ShotData = Record<MetricKey, number | null>;
+// Only Uneekor VIEW reports these, so manual and older shots may leave them out.
+export type ExtraMetricKey =
+  | "start_direction"
+  | "carry_side"
+  | "total_distance"
+  | "apex"
+  | "descent_angle";
+
+export type MetricKey = CoreMetricKey | ExtraMetricKey;
+
+// A measured value, or null (or absent, for extra metrics) when the monitor did not report it.
+export type ShotData = Record<CoreMetricKey, number | null> &
+  Partial<Record<ExtraMetricKey, number | null>>;
 
 export type FixType =
   | "tee height"

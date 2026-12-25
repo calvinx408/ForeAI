@@ -1,9 +1,9 @@
 // Club face picture with a dot where the ball struck it.
-// The picture is a crop of a VIEW screenshot (src/assets/club-face.png), 320 x 185 px.
+// The picture is src/assets/club-face.svg, drawn at 320 x 185.
 // Offsets are in millimetres from the sweet spot: positive vertical is high,
 // positive horizontal is toward the toe. In this picture the toe is on the left.
 
-import clubFaceUrl from "../assets/club-face.png";
+import clubFaceUrl from "../assets/club-face.svg";
 
 export interface ImpactLocation {
   vertical_mm: number;
@@ -17,7 +17,7 @@ interface ImpactFaceProps {
 // Sweet-spot crosshair in the picture, in its own pixels.
 const ORIGIN_X = 163;
 const ORIGIN_Y = 127;
-// Approximate pixels per millimetre, estimated from the screenshot's own "2 mm" marker.
+// Approximate pixels per millimetre.
 // Check this against a shot with a known strike before trusting the dot position.
 const PX_PER_MM = 1.75;
 const IMAGE_WIDTH = 320;

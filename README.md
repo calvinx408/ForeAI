@@ -4,10 +4,12 @@ ForeAI watches the shot folder that Uneekor VIEW writes on your PC. When a shot 
 
 It works with the Uneekor EYE MINI and EYE MINI LITE through Uneekor VIEW. You don't export anything or type shot numbers.
 
+ForeAI is an independent project. It isn't affiliated with or endorsed by Uneekor.
+
 ## Requirements
 
 - Windows, with **Uneekor VIEW on the same PC** as ForeAI. VIEW saves shots to a folder on that PC, and ForeAI reads that folder.
-- Python 3.10 or newer
+- Python 3.10 or newer, for the browser version
 - [Ollama for Windows](https://ollama.com/download) and a model, for example `qwen3:8b`
 
 ## Start
@@ -27,17 +29,28 @@ Choose the club you're using in the **Setup** panel. Each new shot is labeled wi
 
 ## Desktop app (Go and Wails)
 
-`desktop/` is the same app packaged as a native Windows window, written in Go with [Wails](https://wails.io/). It uses the same React screens and the same JSON routes as the Python version. The core shot, coaching, and settings paths are tested; not every feature has been checked in the desktop window yet.
+`desktop/` is the same app as a native Windows window, written in Go with [Wails](https://wails.io/). It uses the same React screens and JSON routes. It doesn't need Python, but it still needs Ollama and Uneekor VIEW. The strike height panel isn't in it yet.
+
+To build it, install [Go](https://go.dev/dl/), then:
 
 ```powershell
 cd desktop
 powershell -ExecutionPolicy Bypass -File sync-frontend.ps1   # copies the React build from static/
-wails build                                                  # writes build\bin\ForeAI.exe
+go build -tags desktop,production -ldflags "-w -s -H windowsgui" -o build/bin/ForeAI.exe .
 ```
 
-Build the React app first (`cd frontend; npm run build`) so `static/` is current. Build needs Go and the Wails CLI (`go install github.com/wailsapp/wails/v2/cmd/wails@latest`). Run the tests with `go test ./...` from `desktop/`.
+If you changed the interface, run `npm run build` in `frontend/` first. Feedback is saved to `%APPDATA%\ForeAI\feedback.jsonl`.
 
-Feedback is saved to `%APPDATA%\ForeAI\feedback.jsonl` in the desktop app.
+### Publishing a release
+
+Push a version tag:
+
+```powershell
+git tag v0.3.0
+git push origin v0.3.0
+```
+
+GitHub Actions tests and builds `ForeAI.exe`, then attaches it and its SHA-256 checksum to a **draft** release. Check the draft on the Releases page and press **Publish**. The exe isn't code-signed, so Windows SmartScreen may warn people the first time they run it.
 
 ## Coaching on or off
 
@@ -99,12 +112,10 @@ ForeAI reads `shotinfo_ai.json` from each new folder. It waits for the file to f
 |---|---|
 | Carry, ball speed, club speed | `carry`, `ball_speed`, `club_speed` |
 | Launch | `launch_angle` |
-| Spin, spin axis | `total` (or back and side spin), and the angle of back and side spin |
+| Spin, spin axis | `back_spin` and `side_spin` combined, and the angle between them |
 | Attack angle, club path | `club_attack_angle`, `club_path` |
 
 The EYE MINI LITE doesn't measure **dynamic loft** or **face to path**. ForeAI leaves them out, and the coach works from the other numbers.
-
-For those shots, ForeAI shows an **estimated spin loft** and **estimated face to path**, calculated from ball speed, launch, spin, and spin axis. They're labeled "est." and are never sent to the coach. They are not measurements, and the constant behind them hasn't been checked against a monitor that measures spin loft.
 
 ### Estimated spin loft and face to path
 
@@ -119,17 +130,16 @@ The estimate uses the standard impact-to-launch relations from Dave Tutelman's [
 For iron and wedge shots, ForeAI reads VIEW's impact photo and says whether the strike was higher, lower, or about usual compared with your other shots with that club. It can also replay VIEW's high-speed frames in slow motion.
 
 - **Not validated:** it hasn't been checked against real strike marks. Heel or toe isn't known, so the club-face picture shows a band, not a dot. It's never sent to the coach.
-- **Needs numpy and Pillow:** `pip install numpy pillow`. Without them the rest of ForeAI still works.
+- **Needs numpy and Pillow:** `pip install -r requirements.txt`. Without them the rest of ForeAI still works.
 - **Browser version only:** the desktop app doesn't have this panel yet.
 
 ### Impact location (club-face picture)
 
-Each shot card can show where the ball struck the face: a club-face picture with a dot. The picture is `frontend/src/assets/club-face.png`, a crop of an Uneekor VIEW screenshot. The build copies it into `static/assets/`. The dot is placed by the vertical and horizontal offsets in millimetres from the sweet spot. Positive vertical is high, and positive horizontal is toward the toe.
+Each shot card can show where the ball struck the face: a club-face picture with a dot. The picture is `frontend/src/assets/club-face.svg`. The dot is placed by the vertical and horizontal offsets in millimetres from the sweet spot. Positive vertical is high, and positive horizontal is toward the toe.
 
 - **Why it's missing from Uneekor shots:** the EYE MINI LITE doesn't report impact location, so VIEW's shot folder has nothing to draw. The picture only appears when a shot includes an impact location.
 - **How to see it:** the Test a shot panel includes `"impact": {"vertical_mm": 2, "horizontal_mm": -3}` by default. Edit the numbers to move the dot.
-- **Scale:** the dot scale (1.75 px per mm) is an estimate from the screenshot. Check it against a shot with a known strike.
-- **Licence:** the picture is an Uneekor VIEW screenshot. Keep it for local use and don't publish it.
+- **Scale:** the dot scale (1.75 px per mm) is an estimate. Check it against a shot with a known strike.
 - **Future monitors:** a monitor that reports impact location needs the reader to map its field names into `impact` (see `foreai/uneekor.py`). That mapping is not written yet.
 
 ## Feedback and questions
@@ -170,6 +180,7 @@ foreai/
   ollama.py         Ollama client and follow-up answers
   state.py          recent shots, coaching, feedback, and questions
   impact_estimate.py  estimated spin loft and face to path
+  strike.py         experimental strike height from impact photos
   feedback.py       feedback validation and feedback.jsonl
   web.py            HTTP routes
 desktop/            Go + Wails desktop app (same screens and routes)
@@ -177,7 +188,8 @@ desktop/            Go + Wails desktop app (same screens and routes)
   api.go            HTTP routes; state.go, coaching.go, uneekor.go, history.go ...
   sync-frontend.ps1 copies the React build into the Go project
 frontend/           React + TypeScript interface
-  src/assets/       club-face.png, used by the impact picture
+  src/assets/       club-face.svg, used by the impact picture
+scripts/            measure_strikes.py, for checking strike height against real marks
 tests/              backend tests (unittest) and Uneekor reader tests
 ```
 
@@ -185,8 +197,18 @@ tests/              backend tests (unittest) and Uneekor reader tests
 
 ```powershell
 python -m unittest discover -s tests -v
+cd frontend; npm test
+cd ../desktop; go test ./...   # after sync-frontend.ps1
 ```
+
+GitHub Actions runs all three on every pull request.
 
 ## Privacy
 
 ForeAI reads only files on this PC and calls only the local Ollama server. Shot data and coaching stay on this computer.
+
+ForeAI can't promise good coaching: the advice comes from a small language model and can be wrong.
+
+## License
+
+[Apache License 2.0](LICENSE)

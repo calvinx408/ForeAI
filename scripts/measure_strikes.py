@@ -2,7 +2,7 @@
 
 For checking foreai/strike.py against real strike marks. Reads shot folders only.
 
-    python scripts/strike_prototype.py --out C:/some/folder/strikes.csv
+    python scripts/measure_strikes.py --out C:/some/folder/strikes.csv
 """
 
 from __future__ import annotations
