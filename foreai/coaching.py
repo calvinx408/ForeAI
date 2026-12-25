@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from foreai.ollama import _ollama_json, strip_thinking
@@ -53,7 +54,62 @@ VIOLATION_ONE_ACTION = "fix must contain exactly one action and no alternatives"
 VIOLATION_STAGNANT = "a good-range fix must change something, not maintain it"
 VIOLATION_NO_GAIN = "next_gain must name one marginal improvement"
 VIOLATION_GAIN_TYPE = "next_gain must match the selected fix_type"
+VIOLATION_FIX_TYPE = "fix must match its selected fix_type by using the word"
 GOOD_RANGE_VIOLATIONS = {VIOLATION_STAGNANT, VIOLATION_NO_GAIN, VIOLATION_GAIN_TYPE}
+
+# Words that show a fix belongs to its fix_type.
+CATEGORY_TERMS = {
+    "tee height": ("tee",),
+    "ball position": ("ball",),
+    "dynamic loft": ("loft",),
+    "club path": ("path",),
+    "grip": ("grip",),
+    "tempo": ("tempo", "rhythm", "pace"),
+}
+
+
+def _offers_alternatives(text: str) -> bool:
+    text = text.lower()
+    return " or " in text or "either " in text or "alternatively" in text
+
+
+def _single_action(fix: str) -> str:
+    """The fix without sentences that offer alternatives, at most four sentences long.
+
+    Empty when the first sentence, which names the action, is itself a choice.
+    """
+    sentences = re.split(r"(?<=[.!?])\s+", fix.strip())
+    if _offers_alternatives(sentences[0]):
+        return ""
+    return " ".join([text for text in sentences if not _offers_alternatives(text)][:4])
+
+
+def _salvage(result: dict[str, Any], violations: list[str], club: str) -> dict[str, Any] | None:
+    """Usable coaching from a last answer that only broke minor rules, or None."""
+    serious = [text for text in violations if not text.startswith(VIOLATION_FIX_TYPE)]
+    if result["good_range"]:
+        if not set(serious) <= GOOD_RANGE_VIOLATIONS | {VIOLATION_ONE_ACTION}:
+            return None
+        # The model agrees the shot is good but won't name a usable change;
+        # keep its diagnosis and give a safe marginal gain instead of failing.
+        return {
+            "fault": f"Already in a good range for your {club}.",
+            "cause": result["cause"],
+            **GOOD_RANGE_TEMPO_GAIN,
+        }
+    if VIOLATION_ONE_ACTION in serious:
+        result = {**result, "fix": _single_action(result["fix"])}
+        serious.remove(VIOLATION_ONE_ACTION)
+    if serious or not result["fix"]:
+        return None
+    # At most the label word is missing now. Keep the advice, and relabel it if it clearly
+    # names another category. "ball" is skipped because most fixes mention the ball.
+    fix = result["fix"].lower()
+    named = [
+        kind for kind, terms in CATEGORY_TERMS.items()
+        if kind != "ball position" and any(term in fix for term in terms)
+    ]
+    return {**result, "fix_type": named[0] if len(named) == 1 else result["fix_type"], "next_gain": ""}
 
 
 def _correction_prompt(violations: list[str]) -> str:
@@ -185,25 +241,11 @@ def analyze_with_ollama(
         if not result["fault"].strip() or not result["cause"].strip() or not result["fix"].strip():
             violations.append("fault, cause, and fix must not be empty")
         fix = result["fix"].lower()
-        if (
-            " or " in fix
-            or "either " in fix
-            or "alternatively" in fix
-            or fix.count(".") > 4
-        ):
+        if _offers_alternatives(fix) or fix.count(".") > 4:
             violations.append(VIOLATION_ONE_ACTION)
-        category_terms = {
-            "tee height": ("tee",),
-            "ball position": ("ball",),
-            "dynamic loft": ("loft",),
-            "club path": ("path",),
-            "grip": ("grip",),
-            "tempo": ("tempo",),
-        }[result["fix_type"]]
+        category_terms = CATEGORY_TERMS[result["fix_type"]]
         if not any(term in fix for term in category_terms):
-            violations.append(
-                f"fix must match its selected fix_type by using the word '{category_terms[0]}'"
-            )
+            violations.append(f"{VIOLATION_FIX_TYPE} '{category_terms[0]}'")
         if result["good_range"]:
             stagnant_phrases = ("maintain", "keep current", "continue current", "no change")
             next_gain = result["next_gain"].lower()
@@ -222,14 +264,9 @@ def analyze_with_ollama(
                 result["next_gain"] = ""
             return result
         if attempt == 2:
-            if result["good_range"] and set(violations) <= GOOD_RANGE_VIOLATIONS:
-                # The model agrees the shot is good but won't name a change;
-                # keep its diagnosis and give a safe marginal gain instead of failing.
-                return {
-                    "fault": f"Already in a good range for your {club}.",
-                    "cause": result["cause"],
-                    **GOOD_RANGE_TEMPO_GAIN,
-                }
+            salvaged = _salvage(result, violations, club)
+            if salvaged:
+                return salvaged
             raise RuntimeError(
                 "Ollama could not produce an actionable coaching response: "
                 + "; ".join(violations)

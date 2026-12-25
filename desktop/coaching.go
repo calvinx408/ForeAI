@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -32,7 +33,109 @@ var categoryTerms = map[string][]string{
 	"dynamic loft":  {"loft"},
 	"club path":     {"path"},
 	"grip":          {"grip"},
-	"tempo":         {"tempo"},
+	"tempo":         {"tempo", "rhythm", "pace"},
+}
+
+const (
+	violationOneAction = "fix must contain exactly one action and no alternatives"
+	violationStagnant  = "a good-range fix must change something, not maintain it"
+	violationNoGain    = "next_gain must name one marginal improvement"
+	violationGainType  = "next_gain must match the selected fix_type"
+	violationFixType   = "fix must match its selected fix_type by using the word"
+
+	goodRangeFix  = "Make your transition from the top of the swing a little smoother and quicker. Start the downswing by moving your hips toward the target while your arms stay relaxed. Try swinging to a balanced finish where you can hold your pose for three seconds."
+	goodRangeGain = "A small tempo improvement may add club speed without disturbing your current launch and direction."
+)
+
+// goodRangeCoaching is the safe answer for a shot that is already good.
+func goodRangeCoaching(club, cause string) map[string]any {
+	return map[string]any{
+		"fault":      fmt.Sprintf("Already in a good range for your %s.", club),
+		"cause":      cause,
+		"fix_type":   "tempo",
+		"fix":        goodRangeFix,
+		"good_range": true,
+		"next_gain":  goodRangeGain,
+	}
+}
+
+// correctionPrompt tells the model what was actually wrong, so retries can fix it.
+func correctionPrompt(violations []string) string {
+	parts := []string{"Correct your previous answer and keep the same required JSON shape."}
+	if contains(violations, violationOneAction) {
+		parts = append(parts, "Its fix contains more than one option or action, or is too brief for a new golfer. Replace it with one action named in plain words, followed by two or three short practical cues on the range. Do not use the words 'or', 'either', or 'alternatively'. Do not combine a clubface adjustment with a path, loft, tee, or ball-position change.")
+	}
+	if contains(violations, violationStagnant) {
+		parts = append(parts, "The shot is already in a good range, so do not tell the golfer to keep doing the same thing. In fix and next_gain, name one small change to try next that could gain a little more, and do not use the words 'maintain', 'keep current', 'continue current', or 'no change'.")
+	}
+	parts = append(parts, "Fix every one of these problems: "+strings.Join(violations, "; ")+".")
+	return strings.Join(parts, " ")
+}
+
+func offersAlternatives(text string) bool {
+	return containsAny(strings.ToLower(text), []string{" or ", "either ", "alternatively"})
+}
+
+var sentencePattern = regexp.MustCompile(`[^.!?]+[.!?]*`)
+
+// singleAction drops sentences that offer alternatives and keeps at most four. It returns ""
+// when the first sentence, which names the action, is itself a choice.
+func singleAction(fix string) string {
+	var kept []string
+	for i, sentence := range sentencePattern.FindAllString(strings.TrimSpace(fix), -1) {
+		if offersAlternatives(sentence) {
+			if i == 0 {
+				return ""
+			}
+			continue
+		}
+		if len(kept) < 4 {
+			kept = append(kept, strings.TrimSpace(sentence))
+		}
+	}
+	return strings.Join(kept, " ")
+}
+
+// salvage returns usable coaching from a last answer that only broke minor rules, or nil.
+func salvage(result map[string]any, violations []string, club string) map[string]any {
+	goodRange, _ := result["good_range"].(bool)
+	for _, violation := range violations {
+		if strings.HasPrefix(violation, violationFixType) {
+			continue
+		}
+		if violation == violationOneAction {
+			if !goodRange {
+				fix, _ := result["fix"].(string)
+				result["fix"] = singleAction(fix)
+				if result["fix"] == "" {
+					return nil
+				}
+			}
+			continue
+		}
+		minor := violation == violationStagnant || violation == violationNoGain || violation == violationGainType
+		if !goodRange || !minor {
+			return nil
+		}
+	}
+	if goodRange {
+		cause, _ := result["cause"].(string)
+		return goodRangeCoaching(club, cause)
+	}
+	// At most the label word is missing now. Keep the advice, and relabel it if it clearly names
+	// another category. "ball" is skipped because most fixes mention the ball.
+	fix, _ := result["fix"].(string)
+	var named []string
+	for _, kind := range fixTypes {
+		if kind != "ball position" && containsAny(strings.ToLower(fix), categoryTerms[kind]) {
+			named = append(named, kind)
+		}
+	}
+	if len(named) == 1 {
+		result["fix_type"] = named[0]
+	}
+	result["next_gain"] = ""
+	return result
 }
 
 // driverInGoodRange is the built-in check for a driver shot that needs no coaching.
@@ -60,14 +163,7 @@ func driverInGoodRange(shot Measurements) bool {
 // analyzeShot returns coaching for one shot.
 func analyzeShot(shot Measurements, model, club string) (map[string]any, error) {
 	if club == "Driver" && driverInGoodRange(shot) {
-		return map[string]any{
-			"fault": "Already in a good range for your Driver.",
-			"cause": "Your ball speed, launch, spin, and direction numbers are all in broadly useful driver ranges, so no major limiter stands out.",
-			"fix_type": "tempo",
-			"fix": "Make your transition from the top of the swing a little smoother and quicker. Start the downswing by moving your hips toward the target while your arms stay relaxed. Try swinging to a balanced finish where you can hold your pose for three seconds.",
-			"good_range": true,
-			"next_gain": "A small tempo improvement may add club speed without disturbing your current launch and direction.",
-		}, nil
+		return goodRangeCoaching(club, "Your ball speed, launch, spin, and direction numbers are all in broadly useful driver ranges, so no major limiter stands out."), nil
 	}
 	return analyzeWithOllama(shot, model, club)
 }
@@ -91,7 +187,7 @@ func analyzeWithOllama(shot Measurements, model, club string) (map[string]any, e
 		if len(previousViolations) > 0 {
 			messages = append(messages,
 				map[string]string{"role": "assistant", "content": previousResponse},
-				map[string]string{"role": "user", "content": "Correct your previous answer. Its fix contains more than one option or action, or is too brief for a new golfer. Replace it with one action named in plain words, followed by two or three short practical cues on the range. Do not use the words 'or', 'either', or 'alternatively'. Do not combine a clubface adjustment with a path, loft, tee, or ball-position change. Keep the same required JSON shape. Also address: " + strings.Join(previousViolations, "; ") + "."},
+				map[string]string{"role": "user", "content": correctionPrompt(previousViolations)},
 			)
 		}
 		temperature := 0.0
@@ -144,6 +240,9 @@ func analyzeWithOllama(shot Measurements, model, club string) (map[string]any, e
 			return result, nil
 		}
 		if attempt == 2 {
+			if salvaged := salvage(result, violations, club); salvaged != nil {
+				return salvaged, nil
+			}
 			return nil, errors.New("Ollama could not produce an actionable coaching response: " + strings.Join(violations, "; "))
 		}
 		previousViolations = violations
@@ -168,25 +267,24 @@ func coachingViolations(fault, cause, fix, nextGain, fixType string, goodRange b
 		violations = append(violations, "fault, cause, and fix must not be empty")
 	}
 	lowerFix := strings.ToLower(fix)
-	if strings.Contains(lowerFix, " or ") || strings.Contains(lowerFix, "either ") ||
-		strings.Contains(lowerFix, "alternatively") || strings.Count(lowerFix, ".") > 4 {
-		violations = append(violations, "fix must contain exactly one action and no alternatives")
+	if offersAlternatives(fix) || strings.Count(lowerFix, ".") > 4 {
+		violations = append(violations, violationOneAction)
 	}
 	terms := categoryTerms[fixType]
 	if !containsAny(lowerFix, terms) {
-		violations = append(violations, fmt.Sprintf("fix must match its selected fix_type by using the word '%s'", terms[0]))
+		violations = append(violations, fmt.Sprintf("%s '%s'", violationFixType, terms[0]))
 	}
 	if goodRange {
 		lowerNext := strings.ToLower(nextGain)
 		stagnant := []string{"maintain", "keep current", "continue current", "no change"}
 		if lowerNext == "" {
-			violations = append(violations, "next_gain must name one marginal improvement")
+			violations = append(violations, violationNoGain)
 		}
 		if containsAny(lowerFix, stagnant) || containsAny(lowerNext, stagnant) {
-			violations = append(violations, "a good-range fix must change something, not maintain it")
+			violations = append(violations, violationStagnant)
 		}
 		if !containsAny(lowerNext, terms) {
-			violations = append(violations, "next_gain must match the selected fix_type")
+			violations = append(violations, violationGainType)
 		}
 	} else if strings.Contains(strings.ToLower(fault), "good range") {
 		violations = append(violations, "fault must not say good range when good_range is false")
