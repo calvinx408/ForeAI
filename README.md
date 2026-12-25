@@ -6,6 +6,16 @@ It works with the Uneekor EYE MINI and EYE MINI LITE through Uneekor VIEW. You d
 
 ForeAI is an independent project. It isn't affiliated with or endorsed by Uneekor.
 
+## Screenshots
+
+**Web version** (`python app.py`), with a 7 iron shot and the experimental strike height panel:
+
+![ForeAI web version showing coaching, shot numbers, and the strike height panel for a 7 iron](docs/web-version.png)
+
+**Desktop app** (`ForeAI.exe`), with a driver shot. It doesn't have the strike height panel yet:
+
+![ForeAI desktop app showing coaching and shot numbers for a driver](docs/desktop-app.png)
+
 ## Requirements
 
 - Windows, with **Uneekor VIEW on the same PC** as ForeAI. VIEW saves shots to a folder on that PC, and ForeAI reads that folder.
