@@ -257,8 +257,20 @@ class HttpTests(unittest.TestCase):
         )
         with urlopen(request, timeout=3) as response:
             body = json.loads(response.read())
-        self.assertEqual(body, {"club": "7 Iron", "model": "qwen3:8b"})
+        self.assertEqual(body, {"club": "7 Iron", "model": "qwen3:8b", "ai_enabled": True})
         self.assertEqual(self.state.selected_model, "qwen3:8b")
+
+    def test_turning_ai_off_records_shots_without_coaching(self):
+        self._post("/api/settings", {"ai_enabled": False})
+        self.assertFalse(self.state.ai_enabled)
+        with patch("foreai.state.analyze_shot") as analyze:
+            record = self.state.add_shot({"ball_speed": 100.0, "launch_angle": 12.0})
+        self.assertEqual(record["status"], "off")
+        analyze.assert_not_called()
+        response = self._post("/api/analyze", {"shot": {"ball_speed": 100, "launch_angle": 12}})
+        self.assertEqual(response.status, 202)
+        self._post("/api/settings", {"ai_enabled": True})
+        self.assertTrue(self.state.ai_enabled)
 
     def test_manual_analysis_submission_queues_normalized_shot(self):
         request = Request(
@@ -282,7 +294,50 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(response.status, 202)
                 self.assertEqual(json.loads(response.read())["id"], "test-id")
         self.assertEqual(add_shot.call_args.args[0]["ball_speed"], 100)
-        self.assertEqual(add_shot.call_args.kwargs, {"model": "test-model", "club": "7 Iron"})
+        self.assertEqual(
+            add_shot.call_args.kwargs,
+            {"model": "test-model", "club": "7 Iron", "impact": None},
+        )
+
+    def test_manual_submission_passes_impact_location(self):
+        request = Request(
+            f"{self.base_url}/api/analyze",
+            data=json.dumps(
+                {
+                    "shot": {"ball_speed": 100, "launch_angle": 12},
+                    "impact": {"vertical_mm": 2, "horizontal_mm": -3},
+                    "model": "test-model",
+                    "club": "7 Iron",
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with patch.object(
+            self.state, "add_shot", return_value={"id": "test-id", "status": "analyzing"}
+        ) as add_shot:
+            with urlopen(request, timeout=3) as response:
+                self.assertEqual(response.status, 202)
+        self.assertEqual(
+            add_shot.call_args.kwargs["impact"], {"vertical_mm": 2.0, "horizontal_mm": -3.0}
+        )
+
+    def test_manual_submission_rejects_bad_impact(self):
+        body = {
+            "shot": {"ball_speed": 100, "launch_angle": 12},
+            "impact": {"vertical_mm": "high"},
+            "model": "test-model",
+            "club": "7 Iron",
+        }
+        request = Request(
+            f"{self.base_url}/api/analyze",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as caught:
+            urlopen(request, timeout=3)
+        self.assertEqual(caught.exception.code, 400)
 
     def _post(self, path, body):
         request = Request(
@@ -374,6 +429,19 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, 502)
         self.assertIn(b"Could not reach Ollama.", raised.exception.read())
         raised.exception.close()
+
+    def test_followup_works_after_coaching_failed(self):
+        with patch("foreai.state.analyze_shot", side_effect=RuntimeError("bad answer")):
+            record = self.state.add_shot({"ball_speed": 100, "launch_angle": 12}, club="7 Iron")
+            for _ in range(100):
+                if self.state.snapshot()[0]["status"] == "error":
+                    break
+                time.sleep(0.02)
+        reply = {"message": {"content": "Your launch is low."}}
+        with patch("foreai.ollama._ollama_json", return_value=reply) as ollama:
+            self._post(f"/api/shots/{record['id']}/ask", {"question": "Why?"})
+        self.assertEqual(self.state.snapshot()[0]["followups"][0]["answer"], "Your launch is low.")
+        self.assertIn("No coaching was given", ollama.call_args.args[1]["messages"][1]["content"])
 
     def test_followup_waits_until_coaching_is_complete(self):
         release = threading.Event()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import urllib.error
 from datetime import datetime
@@ -19,10 +20,28 @@ from foreai.config import (
     MAX_REQUEST_BYTES,
     WEB_ROOT,
 )
-from foreai import history
+from foreai import history, strike
 from foreai.feedback import append_feedback_log, validate_feedback
 from foreai.ollama import _ollama_json, answer_followup
 from foreai.shots import ShotDataError, normalize_shot
+
+
+def _parse_impact(value: Any) -> dict[str, float] | None:
+    """Optional impact location, in millimetres from the sweet spot. Positive vertical is high, positive horizontal is toward the toe."""
+    if value is None:
+        return None
+    ok = (
+        isinstance(value, dict)
+        and all(
+            isinstance(value.get(key), (int, float))
+            and not isinstance(value.get(key), bool)
+            and math.isfinite(value[key])
+            for key in ("vertical_mm", "horizontal_mm")
+        )
+    )
+    if not ok:
+        raise ShotDataError("Impact needs numeric vertical_mm and horizontal_mm values.")
+    return {"vertical_mm": float(value["vertical_mm"]), "horizontal_mm": float(value["horizontal_mm"])}
 from foreai.state import AppState
 from foreai.uneekor import ShotFolderWatcher
 
@@ -32,6 +51,9 @@ SHOT_FEEDBACK_PATH = re.compile(r"/api/shots/([0-9a-f-]{36})/feedback")
 SHOT_ASK_PATH = re.compile(r"/api/shots/([0-9a-f-]{36})/ask")
 HISTORY_COACH_PATH = re.compile(r"/api/history/(\d+)/coach")
 SESSION_SHOTS_PATH = re.compile(r"/api/sessions/([^/]+)/shots")
+STRIKE_PATH = re.compile(r"/api/strikes/([0-9]{1,9})")
+STRIKE_FRAME_PATH = re.compile(r"/api/strikes/([0-9]{1,9})/frames/([0-9]{1,2})")
+STRIKE_PHOTO_PATH = re.compile(r"/api/strikes/([0-9]{1,9})/photo")
 
 class ForeAIRequestHandler(BaseHTTPRequestHandler):
     state: AppState
@@ -69,6 +91,7 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
                 200,
                 {
                     "ollama": ollama,
+                    "ai_enabled": self.state.ai_enabled,
                     "uneekor": {
                         "folder": str(watcher.folder) if watcher else "",
                         "found": bool(watcher and watcher.folder.is_dir()),
@@ -89,6 +112,19 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
         if session_match:
             session_id = unquote(session_match.group(1))
             self._send_json(200, {"shots": history.session_shots(self.shot_dir, session_id)})
+            return
+        strike_match = STRIKE_PATH.fullmatch(self.path)
+        if strike_match:
+            self._send_json(200, strike.read_strike(self.shot_dir, strike_match.group(1)))
+            return
+        photo_match = STRIKE_PHOTO_PATH.fullmatch(self.path)
+        if photo_match:
+            self._send_strike_photo(photo_match.group(1), strike.PHOTO_FILE)
+            return
+        frame_match = STRIKE_FRAME_PATH.fullmatch(self.path)
+        if frame_match:
+            name = strike.FRAME_PATTERN.format(int(frame_match.group(2)))
+            self._send_strike_photo(frame_match.group(1), name)
             return
         if self.path.startswith("/assets/"):
             self._send_asset(self.path[len("/assets/"):])
@@ -119,6 +155,19 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(contents)))
         self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(contents)
+
+    def _send_strike_photo(self, number: str, name: str) -> None:
+        try:
+            contents = (self.shot_dir / number / name).read_bytes()
+        except OSError:
+            self._send_json(404, {"error": "No impact photo for that shot."})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(contents)))
+        self.send_header("Cache-Control", "private, max-age=600")
         self.end_headers()
         self.wfile.write(contents)
 
@@ -174,7 +223,10 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
         if context is None:
             self._send_json(404, {"error": "That shot is no longer in the recent list."})
             return
-        if context["status"] != "complete" or not context["analysis"]:
+        if context["status"] == "off":
+            self._send_json(409, {"error": "Coaching was off for this shot, so it can't answer questions."})
+            return
+        if context["status"] not in ("complete", "error"):
             self._send_json(409, {"error": "Wait for the coaching on this shot to finish first."})
             return
         try:
@@ -205,6 +257,7 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
             device=f"Uneekor VIEW (saved shot {number})",
             model=DEFAULT_MODEL,
             club=club,
+            saved_shot=number,
         )
         self._send_json(202, {"id": record["id"], "status": record["status"]})
 
@@ -239,8 +292,11 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
             if self.path == "/api/settings":
                 club = payload.get("club")
                 model = payload.get("model")
-                if club is None and model is None:
-                    raise ShotDataError("Send a club or a model to change.")
+                ai_enabled = payload.get("ai_enabled")
+                if club is None and model is None and ai_enabled is None:
+                    raise ShotDataError("Send a club, a model, or ai_enabled to change.")
+                if ai_enabled is not None and not isinstance(ai_enabled, bool):
+                    raise ShotDataError("ai_enabled must be true or false.")
                 if club is not None and (not isinstance(club, str) or club not in CLUB_CODES):
                     raise ShotDataError("Choose a supported golf club.")
                 if model is not None and (
@@ -252,13 +308,17 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
                         self.state.selected_club = club
                     if model is not None:
                         self.state.selected_model = model.strip()
+                    if ai_enabled is not None:
+                        self.state.ai_enabled = ai_enabled
                     current = {
                         "club": self.state.selected_club,
                         "model": self.state.selected_model,
+                        "ai_enabled": self.state.ai_enabled,
                     }
                 self._send_json(200, current)
                 return
             shot = normalize_shot(payload.get("shot", payload))
+            impact = _parse_impact(payload.get("impact"))
             model = payload.get("model", DEFAULT_MODEL)
             with self.state.lock:
                 selected_club = self.state.selected_club
@@ -273,5 +333,5 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
         except ShotDataError as exc:
             self._send_json(400, {"error": str(exc)})
             return
-        record = self.state.add_shot(shot, model=model, club=club)
+        record = self.state.add_shot(shot, model=model, club=club, impact=impact)
         self._send_json(202, {"id": record["id"], "status": record["status"]})

@@ -4,10 +4,22 @@ ForeAI watches the shot folder that Uneekor VIEW writes on your PC. When a shot 
 
 It works with the Uneekor EYE MINI and EYE MINI LITE through Uneekor VIEW. You don't export anything or type shot numbers.
 
+ForeAI is an independent project. It isn't affiliated with or endorsed by Uneekor.
+
+## Screenshots
+
+**Web version** (`python app.py`), with a 7 iron shot and the experimental strike height panel:
+
+![ForeAI web version showing coaching, shot numbers, and the strike height panel for a 7 iron](docs/web-version.png)
+
+**Desktop app** (`ForeAI.exe`), with a driver shot. It doesn't have the strike height panel yet:
+
+![ForeAI desktop app showing coaching and shot numbers for a driver](docs/desktop-app.png)
+
 ## Requirements
 
 - Windows, with **Uneekor VIEW on the same PC** as ForeAI. VIEW saves shots to a folder on that PC, and ForeAI reads that folder.
-- Python 3.10 or newer
+- Python 3.10 or newer, for the browser version
 - [Ollama for Windows](https://ollama.com/download) and a model, for example `qwen3:8b`
 
 ## Start
@@ -24,6 +36,40 @@ python app.py
 Keep Uneekor VIEW open. Hit a shot, and it appears in the **Recent shots** list within a few seconds.
 
 Choose the club you're using in the **Setup** panel. Each new shot is labeled with that club.
+
+## Desktop app (Go and Wails)
+
+`desktop/` is the same app as a native Windows window, written in Go with [Wails](https://wails.io/). It uses the same React screens and JSON routes. It doesn't need Python, but it still needs Ollama and Uneekor VIEW. The strike height panel isn't in it yet.
+
+To build it, install [Go](https://go.dev/dl/), then:
+
+```powershell
+cd desktop
+powershell -ExecutionPolicy Bypass -File sync-frontend.ps1   # copies the React build from static/
+go build -tags desktop,production -ldflags "-w -s -H windowsgui" -o build/bin/ForeAI.exe .
+```
+
+If you changed the interface, run `npm run build` in `frontend/` first. Feedback is saved to `%APPDATA%\ForeAI\feedback.jsonl`.
+
+### Publishing a release
+
+Push a version tag:
+
+```powershell
+git tag v0.3.0
+git push origin v0.3.0
+```
+
+GitHub Actions tests and builds `ForeAI.exe`, then attaches it and its SHA-256 checksum to a **draft** release. Check the draft on the Releases page and press **Publish**. The exe isn't code-signed, so Windows SmartScreen may warn people the first time they run it.
+
+## Coaching on or off
+
+The **Coaching** choice in the Setup panel turns the AI coach on or off:
+
+- **On:** each shot is sent to the Ollama model for coaching.
+- **Off:** shots still show their numbers, marked "Coaching off". Nothing is sent to Ollama. Test shots still record, without coaching.
+
+The choice is remembered in the browser and kept by the server while it runs.
 
 ## Choosing a model
 
@@ -76,10 +122,35 @@ ForeAI reads `shotinfo_ai.json` from each new folder. It waits for the file to f
 |---|---|
 | Carry, ball speed, club speed | `carry`, `ball_speed`, `club_speed` |
 | Launch | `launch_angle` |
-| Spin, spin axis | `total` (or back and side spin), and the angle of back and side spin |
+| Spin, spin axis | `back_spin` and `side_spin` combined, and the angle between them |
 | Attack angle, club path | `club_attack_angle`, `club_path` |
 
 The EYE MINI LITE doesn't measure **dynamic loft** or **face to path**. ForeAI leaves them out, and the coach works from the other numbers.
+
+### Estimated spin loft and face to path
+
+For a shot without measured dynamic loft or face to path (the LITE case), ForeAI estimates spin loft and face to path from ball speed, launch, spin, and spin axis. These are shown on the card and labeled "est.". They are never sent to the coach.
+
+The estimate uses the standard impact-to-launch relations from Dave Tutelman's [3D launch model](https://www.tutelman.com/golf/ballflight/3dlaunch2.php), reimplemented in `foreai/impact_estimate.py` and `desktop/impact.go`. The model's loft is what it calls spin loft, so the label says spin loft. The constant 160 in the model has no units stated on the page. Check the estimates against a monitor that measures spin loft before relying on them.
+
+### Strike height for irons and wedges (experimental)
+
+![Strike height panel with the impact photo](docs/strike-height.png)
+
+For iron and wedge shots, ForeAI reads VIEW's impact photo and says whether the strike was higher, lower, or about usual compared with your other shots with that club. It can also replay VIEW's high-speed frames in slow motion.
+
+- **Not validated:** it hasn't been checked against real strike marks. Heel or toe isn't known, so the club-face picture shows a band, not a dot. It's never sent to the coach.
+- **Needs numpy and Pillow:** `pip install -r requirements.txt`. Without them the rest of ForeAI still works.
+- **Browser version only:** the desktop app doesn't have this panel yet.
+
+### Impact location (club-face picture)
+
+Each shot card can show where the ball struck the face: a club-face picture with a dot. The picture is `frontend/src/assets/club-face.svg`. The dot is placed by the vertical and horizontal offsets in millimetres from the sweet spot. Positive vertical is high, and positive horizontal is toward the toe.
+
+- **Why it's missing from Uneekor shots:** the EYE MINI LITE doesn't report impact location, so VIEW's shot folder has nothing to draw. The picture only appears when a shot includes an impact location.
+- **How to see it:** the Test a shot panel includes `"impact": {"vertical_mm": 2, "horizontal_mm": -3}` by default. Edit the numbers to move the dot.
+- **Scale:** the dot scale (1.75 px per mm) is an estimate. Check it against a shot with a known strike.
+- **Future monitors:** a monitor that reports impact location needs the reader to map its field names into `impact` (see `foreai/uneekor.py`). That mapping is not written yet.
 
 ## Feedback and questions
 
@@ -90,7 +161,7 @@ Each coached shot has two tools below the coaching:
 
 ## Test a shot without VIEW
 
-The **Test a shot** panel accepts shot data as JSON, using ForeAI field names. It's useful for checking that coaching works when VIEW isn't running. It's the only manual input, and nothing else depends on it.
+The **Test a shot** panel accepts shot data as JSON, using ForeAI field names. It's useful for checking that coaching works when VIEW isn't running, and it records the shot even when Coaching is off. Add an optional `"impact"` object to show the club-face picture. It's the only manual input, and nothing else depends on it.
 
 ## Web interface (React and TypeScript)
 
@@ -118,9 +189,17 @@ foreai/
   coaching.py       coaching rules, the Ollama request, and answer checks
   ollama.py         Ollama client and follow-up answers
   state.py          recent shots, coaching, feedback, and questions
+  impact_estimate.py  estimated spin loft and face to path
+  strike.py         experimental strike height from impact photos
   feedback.py       feedback validation and feedback.jsonl
   web.py            HTTP routes
+desktop/            Go + Wails desktop app (same screens and routes)
+  main.go           Wails window and asset server
+  api.go            HTTP routes; state.go, coaching.go, uneekor.go, history.go ...
+  sync-frontend.ps1 copies the React build into the Go project
 frontend/           React + TypeScript interface
+  src/assets/       club-face.svg, used by the impact picture
+scripts/            measure_strikes.py, for checking strike height against real marks
 tests/              backend tests (unittest) and Uneekor reader tests
 ```
 
@@ -128,8 +207,18 @@ tests/              backend tests (unittest) and Uneekor reader tests
 
 ```powershell
 python -m unittest discover -s tests -v
+cd frontend; npm test
+cd ../desktop; go test ./...   # after sync-frontend.ps1
 ```
+
+GitHub Actions runs all three on every pull request.
 
 ## Privacy
 
 ForeAI reads only files on this PC and calls only the local Ollama server. Shot data and coaching stay on this computer.
+
+ForeAI can't promise good coaching: the advice comes from a small language model and can be wrong.
+
+## License
+
+[Apache License 2.0](LICENSE)

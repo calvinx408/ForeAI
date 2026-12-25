@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 185" width="320" height="185">
+  <!-- Drawn for ForeAI. Toe on the left; the sweet spot is at 163,127 (see ImpactFace.tsx). -->
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d5d9dc"/>
+      <stop offset="1" stop-color="#a4abb1"/>
+    </linearGradient>
+  </defs>
+  <rect width="320" height="185" fill="#20262b"/>
+  <path d="M320 82 L292 88 Q276 90 262 80 L104 18 Q66 4 44 30 Q20 62 20 106 Q20 152 52 164 Q150 178 246 172 Q276 170 290 146 L320 112 Z" fill="url(#metal)" stroke="#e8ebed" stroke-width="1.5"/>
+  <path d="M70 14 V166 M258 79 V171" stroke="#7d858c" stroke-width="1.5"/>
+  <path d="M70 40H146 M70 53H180 M70 66H213 M70 79H246 M70 92H258 M70 105H258 M70 118H258 M70 131H258 M70 144H258 M70 157H258" stroke="#737b82" stroke-width="1.5"/>
+  <path d="M163 8V180 M8 127H312" stroke="#2f6f56" stroke-opacity="0.55" stroke-dasharray="4 4"/>
+  <circle cx="163" cy="127" r="16" fill="none" stroke="#2f6f56" stroke-opacity="0.8" stroke-width="1.5"/>
+</svg>

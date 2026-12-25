@@ -8,6 +8,8 @@ function makeShot(overrides: Partial<ShotRecord> = {}): ShotRecord {
     id: "11111111-2222-3333-4444-555555555555",
     device: "Uneekor",
     club: "7 Iron",
+    estimates: null,
+    impact: null,
     shot: {
       ball_speed: 120,
       launch_angle: null,
@@ -46,6 +48,22 @@ describe("ShotCard", () => {
     expect(screen.getByText("The ball is being struck a little low.")).toBeInTheDocument();
     expect(screen.getByText("Ball position")).toBeInTheDocument();
     expect(screen.getByText(/Move the ball one ball-width forward/)).toBeInTheDocument();
+  });
+
+  it("still takes questions when coaching failed", () => {
+    render(
+      <ShotCard shot={makeShot({ status: "error", analysis: null, error: "Bad answer." })} onFeedback={noop} onAsk={noop} />,
+    );
+    expect(screen.getByLabelText("Your question about this shot")).toBeEnabled();
+    expect(screen.queryByText("Will this fix my shot?")).not.toBeInTheDocument();
+  });
+
+  it("shows measurements with two decimals", () => {
+    const shot = makeShot();
+    shot.shot.carry_distance = 155.753502249;
+    render(<ShotCard shot={shot} onFeedback={noop} onAsk={noop} />);
+    expect(screen.getByText("155.75")).toBeInTheDocument();
+    expect(screen.getByText("6100.00")).toBeInTheDocument();
   });
 
   it("lists only the metrics the monitor reported", () => {

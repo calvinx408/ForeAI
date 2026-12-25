@@ -50,12 +50,15 @@ def strip_thinking(text: str) -> str:
 def answer_followup(context: dict[str, Any], question: str) -> str:
     history = context["followups"][-MAX_HISTORY_TURNS:]
     shot_text = json.dumps({"club": context["club"], **context["shot"]}, separators=(",", ":"))
-    coaching_text = json.dumps(context["analysis"], separators=(",", ":"))
+    if context["analysis"]:
+        coaching_text = "Coaching already given: " + json.dumps(context["analysis"], separators=(",", ":"))
+    else:
+        coaching_text = "No coaching was given for this shot. Answer from the shot data alone."
     messages: list[dict[str, str]] = [
         {"role": "system", "content": FOLLOWUP_SYSTEM_PROMPT},
         {
             "role": "user",
-            "content": f"Shot data: {shot_text}\nCoaching already given: {coaching_text}",
+            "content": f"Shot data: {shot_text}\n{coaching_text}",
         },
         {"role": "assistant", "content": "Understood. What would you like to know about this shot?"},
     ]

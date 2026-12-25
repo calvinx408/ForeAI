@@ -49,7 +49,7 @@ export interface Analysis {
   next_gain: string;
 }
 
-export type ShotStatus = "analyzing" | "complete" | "error";
+export type ShotStatus = "analyzing" | "complete" | "error" | "off";
 
 export type FeedbackReason = "fault_wrong" | "cause_unclear" | "fix_unclear" | "other";
 
@@ -69,11 +69,21 @@ export interface Turn {
   asked_at: string;
 }
 
+// Estimated from launch data, not measured. Never sent to the coach.
+export interface ShotEstimates {
+  spin_loft: number;
+  face_to_path: number;
+}
+
 export interface ShotRecord {
   id: string;
   device: string;
   club: Club;
   shot: ShotData;
+  estimates: ShotEstimates | null;
+  impact: { vertical_mm: number; horizontal_mm: number } | null;
+  // VIEW's shot number. Absent for test shots and in the desktop app.
+  saved_shot?: string | null;
   received_at: string;
   status: ShotStatus;
   analysis: Analysis | null;
@@ -82,11 +92,33 @@ export interface ShotRecord {
   followups: Turn[];
 }
 
+// foreai/strike.py read_strike(). Photo positions are in upright photo pixels.
+export interface StrikeResponse {
+  status: "ok" | "few_shots" | "unclear" | "no_photo" | "unavailable" | "unsupported";
+  club?: string;
+  wedge?: boolean;
+  frames?: number;
+  label?: "higher" | "lower" | "usual";
+  position?: number;
+  compared?: number;
+  photo?: {
+    width: number;
+    height: number;
+    ball_x: number;
+    ball_y: number;
+    ball_r: number;
+    streak_x: number;
+    streak_y: number;
+    angle: number;
+  };
+}
+
 export interface ShotsResponse {
   shots: ShotRecord[];
 }
 
 export interface StatusResponse {
+  ai_enabled: boolean;
   ollama: {
     connected: boolean;
     models: string[];

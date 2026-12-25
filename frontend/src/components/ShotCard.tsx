@@ -1,7 +1,9 @@
 import { METRICS } from "../api";
 import type { FeedbackInput, FixType, ShotRecord, ShotStatus } from "../types";
 import FeedbackControl from "./FeedbackControl";
+import ImpactFace from "./ImpactFace";
 import FollowUp from "./FollowUp";
+import StrikePanel from "./StrikePanel";
 
 const FIX_LABELS: Record<FixType, string> = {
   "tee height": "Tee height",
@@ -41,6 +43,10 @@ export default function ShotCard({ shot, onFeedback, onAsk }: ShotCardProps) {
         </div>
       )}
 
+      {status === "off" && (
+        <p className="muted small">Coaching is off. Turn it on in Setup to get advice for shots.</p>
+      )}
+
       {status === "error" && (
         <div className="alert" role="alert">
           <strong>Coaching failed.</strong> {error}
@@ -71,12 +77,44 @@ export default function ShotCard({ shot, onFeedback, onAsk }: ShotCardProps) {
             <div className="metric" key={key}>
               <dt>{label}</dt>
               <dd>
-                {numbers[key]?.toFixed(1)}
+                {numbers[key]?.toFixed(2)}
                 <span className="unit">{unit}</span>
               </dd>
             </div>
           ))}
         </dl>
+      )}
+
+      {shot.impact && (
+        <div className="impact">
+          <ImpactFace impact={shot.impact} />
+        </div>
+      )}
+
+      {shot.saved_shot && <StrikePanel number={shot.saved_shot} />}
+
+      {shot.estimates && (
+        <div className="estimates">
+          <p className="muted small">
+            Estimated from launch data, not measured by the monitor:
+          </p>
+          <dl className="metrics">
+            <div className="metric">
+              <dt>Spin loft (est.)</dt>
+              <dd>
+                {shot.estimates.spin_loft.toFixed(2)}
+                <span className="unit">°</span>
+              </dd>
+            </div>
+            <div className="metric">
+              <dt>Face to path (est.)</dt>
+              <dd>
+                {shot.estimates.face_to_path.toFixed(2)}
+                <span className="unit">°</span>
+              </dd>
+            </div>
+          </dl>
+        </div>
       )}
 
       {analysis && (
@@ -87,7 +125,9 @@ export default function ShotCard({ shot, onFeedback, onAsk }: ShotCardProps) {
         />
       )}
 
-      {analysis && <FollowUp shotId={shot.id} turns={shot.followups} onAsk={onAsk} />}
+      {(analysis || status === "error") && (
+        <FollowUp shotId={shot.id} coached={analysis !== null} turns={shot.followups} onAsk={onAsk} />
+      )}
     </article>
   );
 }
@@ -97,6 +137,7 @@ function StatusBadge({ status }: { status: ShotStatus }) {
     analyzing: "Analyzing",
     complete: "Coached",
     error: "Error",
+    off: "Coaching off",
   };
   return <span className={`status-badge status-${status}`}>{labels[status]}</span>;
 }

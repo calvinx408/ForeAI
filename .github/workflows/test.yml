@@ -1,0 +1,44 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - name: Python tests
+        shell: bash
+        run: |
+          pip install -r requirements.txt
+          python -m unittest discover -s tests
+      - name: Frontend tests and build
+        working-directory: frontend
+        shell: bash
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Desktop tests
+        working-directory: desktop
+        shell: bash
+        run: |
+          powershell -ExecutionPolicy Bypass -File sync-frontend.ps1
+          go vet ./...
+          go test ./...

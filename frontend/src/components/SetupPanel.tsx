@@ -13,6 +13,8 @@ interface SetupPanelProps {
   clubError: string;
   model: string;
   onModelChange: (model: string) => void;
+  aiEnabled: boolean;
+  onAiChange: (enabled: boolean) => void;
 }
 
 export default function SetupPanel({
@@ -22,6 +24,8 @@ export default function SetupPanel({
   clubError,
   model,
   onModelChange,
+  aiEnabled,
+  onAiChange,
 }: SetupPanelProps) {
   const installed = status?.ollama.models ?? [];
 
@@ -63,6 +67,28 @@ export default function SetupPanel({
       <p className="muted small">
         Not installed yet? Run <code>ollama pull {model || "qwen3:8b"}</code>.
       </p>
+
+      <fieldset className="field ai-toggle">
+        <legend className="field-label">Coaching</legend>
+        <label>
+          <input
+            type="radio"
+            name="ai-enabled"
+            checked={aiEnabled}
+            onChange={() => onAiChange(true)}
+          />{" "}
+          On: send each shot to the coach
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="ai-enabled"
+            checked={!aiEnabled}
+            onChange={() => onAiChange(false)}
+          />{" "}
+          Off: show numbers only, no AI analysis
+        </label>
+      </fieldset>
 
       <div className="connect-box">
         <p className="field-label">Uneekor VIEW</p>

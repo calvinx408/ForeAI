@@ -8,13 +8,17 @@ const QUICK_QUESTIONS = [
   "What should I feel when it works?",
 ];
 
+// Used when coaching failed, so there is no fix to ask about.
+const UNCOACHED_QUESTIONS = ["What stands out in these numbers?", "What should I work on first?"];
+
 interface FollowUpProps {
   shotId: string;
+  coached?: boolean;
   turns: Turn[];
   onAsk: (shotId: string, question: string) => Promise<void>;
 }
 
-export default function FollowUp({ shotId, turns, onAsk }: FollowUpProps) {
+export default function FollowUp({ shotId, coached = true, turns, onAsk }: FollowUpProps) {
   const inputId = useId();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,7 +56,7 @@ export default function FollowUp({ shotId, turns, onAsk }: FollowUpProps) {
       )}
 
       <div className="chips" role="group" aria-label="Quick questions">
-        {QUICK_QUESTIONS.map((text) => (
+        {(coached ? QUICK_QUESTIONS : UNCOACHED_QUESTIONS).map((text) => (
           <button
             type="button"
             key={text}

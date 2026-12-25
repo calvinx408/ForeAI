@@ -11,6 +11,7 @@ const SAMPLE = {
   face_to_path: 1.4,
   club_speed: 99.2,
   carry_distance: 242,
+  impact: { vertical_mm: 2, horizontal_mm: -3 },
 };
 
 interface ManualShotPanelProps {
@@ -40,7 +41,15 @@ export default function ManualShotPanel({ club, model, onSubmitted }: ManualShot
     }
     setBusy(true);
     try {
-      await postJson("/api/analyze", { shot, model: model.trim(), club });
+      // "impact" sits beside the shot numbers in the JSON, but the server expects it at the top level.
+      let impact: unknown = undefined;
+      let numbers: unknown = shot;
+      if (shot && typeof shot === "object" && !Array.isArray(shot) && "impact" in shot) {
+        const { impact: found, ...rest } = shot as Record<string, unknown>;
+        impact = found;
+        numbers = rest;
+      }
+      await postJson("/api/analyze", { shot: numbers, impact, model: model.trim(), club });
       setMessage({ tone: "ok", text: "Sent. The result appears in Recent shots." });
       await onSubmitted();
     } catch (error) {
