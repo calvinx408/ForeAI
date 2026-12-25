@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,7 +40,7 @@ func validateFeedback(payload any) (map[string]any, error) {
 			if !isString || !feedbackReasons[reason] {
 				return nil, shotDataError("Choose supported feedback reasons.")
 			}
-			if !contains(reasons, reason) {
+			if !slices.Contains(reasons, reason) {
 				reasons = append(reasons, reason)
 			}
 		}

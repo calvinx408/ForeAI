@@ -51,13 +51,13 @@ class AppState:
         if not self.ai_enabled:
             return record
         threading.Thread(
-            target=self._analyze, args=(record, model, club), daemon=True
+            target=self._analyze, args=(record, club), daemon=True
         ).start()
         return record
 
-    def _analyze(self, record: dict[str, Any], model: str, club: str) -> None:
+    def _analyze(self, record: dict[str, Any], club: str) -> None:
         try:
-            result = analyze_shot(record["shot"], model, club)
+            result = analyze_shot(record["shot"], club)
         except Exception as exc:
             with self.lock:
                 record["status"] = "error"

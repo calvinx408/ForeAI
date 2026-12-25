@@ -9,6 +9,7 @@ import urllib.request
 from typing import Any
 
 from foreai.config import MAX_HISTORY_TURNS, OLLAMA_URL
+from foreai.diagnosis import shot_facts
 from foreai.prompts import FOLLOWUP_SYSTEM_PROMPT
 
 
@@ -49,7 +50,10 @@ def strip_thinking(text: str) -> str:
 
 def answer_followup(context: dict[str, Any], question: str) -> str:
     history = context["followups"][-MAX_HISTORY_TURNS:]
-    shot_text = json.dumps({"club": context["club"], **context["shot"]}, separators=(",", ":"))
+    shot_text = json.dumps(
+        {"club": context["club"], **{k: v if v is None else round(v, 1) for k, v in context["shot"].items()}},
+        separators=(",", ":"),
+    )
     if context["analysis"]:
         coaching_text = "Coaching already given: " + json.dumps(context["analysis"], separators=(",", ":"))
     else:
@@ -58,7 +62,7 @@ def answer_followup(context: dict[str, Any], question: str) -> str:
         {"role": "system", "content": FOLLOWUP_SYSTEM_PROMPT},
         {
             "role": "user",
-            "content": f"Shot data: {shot_text}\n{coaching_text}",
+            "content": f"Shot data: {shot_text}\nFacts about this shot:\n{shot_facts(context['shot'], context['club'])}\n{coaching_text}",
         },
         {"role": "assistant", "content": "Understood. What would you like to know about this shot?"},
     ]

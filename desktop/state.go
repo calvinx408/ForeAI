@@ -16,6 +16,7 @@ type Record struct {
 	Shot      Measurements           `json:"shot"`
 	Estimates *Estimates             `json:"estimates"`
 	Impact    *ImpactLocation        `json:"impact"`
+	SavedShot *string                `json:"saved_shot"` // VIEW's shot folder name, for the strike photo.
 	Received  string                 `json:"received_at"`
 	Status    string                 `json:"status"`
 	Analysis  map[string]any         `json:"analysis"`
@@ -39,7 +40,7 @@ func NewAppState() *AppState {
 }
 
 // AddShot records a shot and, when coaching is on, starts coaching it in the background.
-func (s *AppState) AddShot(shot Measurements, device, model, club string, estimates *Estimates, impact *ImpactLocation) *Record {
+func (s *AppState) AddShot(shot Measurements, device, model, club string, estimates *Estimates, impact *ImpactLocation, savedShot *string) *Record {
 	s.mu.Lock()
 	record := &Record{
 		ID:        uuid.NewString(),
@@ -48,6 +49,7 @@ func (s *AppState) AddShot(shot Measurements, device, model, club string, estima
 		Shot:      shot,
 		Estimates: estimates,
 		Impact:    impact,
+		SavedShot: savedShot,
 		Received:  time.Now().Format(time.RFC3339),
 		Status:    "analyzing",
 		Followups: []map[string]any{},
@@ -64,13 +66,13 @@ func (s *AppState) AddShot(shot Measurements, device, model, club string, estima
 	s.mu.Unlock()
 
 	if coach {
-		go s.analyze(record, model, club)
+		go s.analyze(record, club)
 	}
 	return record
 }
 
-func (s *AppState) analyze(record *Record, model, club string) {
-	result, err := analyzeShot(record.Shot, model, club)
+func (s *AppState) analyze(record *Record, club string) {
+	result, err := analyzeShot(record.Shot, club)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err != nil {

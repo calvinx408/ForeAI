@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -80,7 +81,7 @@ func answerFollowup(context followupContext, question string) (string, error) {
 
 	messages := []map[string]string{
 		{"role": "system", "content": followupSystemPrompt},
-		{"role": "user", "content": fmt.Sprintf("Shot data: %s\n%s", shotText, coaching)},
+		{"role": "user", "content": fmt.Sprintf("Shot data: %s\nFacts about this shot:\n%s\n%s", shotText, shotFacts(context.Shot, context.Club), coaching)},
 		{"role": "assistant", "content": "Understood. What would you like to know about this shot?"},
 	}
 	for _, turn := range history {
@@ -113,14 +114,14 @@ func answerFollowup(context followupContext, question string) (string, error) {
 	return text, nil
 }
 
-// withClub returns the shot's numbers with the club added, as the coach expects.
+// withClub returns the shot's numbers, rounded for reading, with the club added.
 func withClub(club string, shot Measurements) map[string]any {
 	out := map[string]any{"club": club}
 	for key, value := range shot {
 		if value == nil {
 			out[key] = nil
 		} else {
-			out[key] = *value
+			out[key] = math.Round(*value*10) / 10
 		}
 	}
 	return out

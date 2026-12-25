@@ -49,7 +49,7 @@ export default function ShotCard({ shot, onFeedback, onAsk }: ShotCardProps) {
 
       {status === "error" && (
         <div className="alert" role="alert">
-          <strong>Coaching failed.</strong> {error}
+          <strong>No coaching for this shot.</strong> {error}
         </div>
       )}
 

@@ -97,111 +97,19 @@ class NormalizeShotTests(unittest.TestCase):
             shots.normalize_shot({"launch_angle": 12, "spin_rate": 2000})
 
 
-class OllamaTests(unittest.TestCase):
-    @patch("foreai.coaching._ollama_json")
-    def test_analysis_includes_club_and_validates_coaching_shape(self, mock_ollama):
-        answer = {
-            "fault": "Launch is too low",
-            "cause": "The ball may be too far back.",
-            "fix_type": "ball position",
-            "fix": "Move the ball one inch forward.",
-            "good_range": False,
-            "next_gain": "",
-        }
-        mock_ollama.return_value = {"message": {"content": json.dumps(answer)}}
-
-        result = coaching.analyze_with_ollama({"ball_speed": 100}, "test-model", "7 Iron")
-
-        self.assertEqual(result, answer)
-        request = mock_ollama.call_args.args[1]
-        self.assertEqual(request["model"], "test-model")
-        self.assertEqual(
-            json.loads(request["messages"][1]["content"])["club"], "7 Iron"
-        )
-
-    @patch("foreai.coaching._ollama_json")
-    def test_coaching_turns_thinking_off_and_ignores_leftover_thinking(self, mock_ollama):
-        answer = {
-            "fault": "Tempo is rushed",
-            "cause": "The swing starts too fast.",
-            "fix_type": "tempo",
-            "fix": "Set a steady tempo by counting one-two-three on the backswing.",
-            "good_range": False,
-            "next_gain": "",
-        }
-        reply = "<think>Let me reason about this shot.</think>\n" + json.dumps(answer)
-        mock_ollama.return_value = {"message": {"content": reply}}
-
-        result = coaching.analyze_with_ollama({"ball_speed": 100}, "test-model", "7 Iron")
-
-        self.assertEqual(result, answer)
-        self.assertIs(mock_ollama.call_args.args[1]["think"], False)
-
-    @patch("foreai.coaching._ollama_json")
-    def test_good_range_that_only_says_maintain_falls_back_instead_of_failing(self, mock_ollama):
-        answer = {
-            "fault": "Solid strike",
-            "cause": "Launch and spin are on target.",
-            "fix_type": "tempo",
-            "fix": "Maintain your current tempo through the ball.",
-            "good_range": True,
-            "next_gain": "Maintain tempo.",
-        }
-        mock_ollama.return_value = {"message": {"content": json.dumps(answer)}}
-
-        result = coaching.analyze_with_ollama({"ball_speed": 100}, "test-model", "7 Iron")
-
-        self.assertEqual(mock_ollama.call_count, 3)
-        self.assertTrue(result["good_range"])
-        self.assertEqual(result["fault"], "Already in a good range for your 7 Iron.")
-        self.assertNotIn("maintain", result["fix"].lower())
-        retry = mock_ollama.call_args.args[1]["messages"][-1]["content"]
-        self.assertIn("already in a good range", retry)
-        self.assertNotIn("more than one option", retry)
-
+class CoachingTests(unittest.TestCase):
     def test_strip_thinking_removes_reasoning_only(self):
         self.assertEqual(ollama_mod.strip_thinking("<think>a\nb</think>\nHello."), "Hello.")
         self.assertEqual(ollama_mod.strip_thinking("No thinking here."), "No thinking here.")
 
-    def test_driver_good_range_uses_one_marginal_tempo_gain(self):
-        shot = {
-            "ball_speed": 147.5,
-            "launch_angle": 14.3,
-            "spin_rate": 2500,
-            "spin_axis": 0,
-            "dynamic_loft": 16,
-            "angle_of_attack": 3,
-            "face_to_path": 0,
-            "club_speed": 99.2,
-            "carry_distance": 242,
-        }
+    def test_coaching_does_not_need_ollama(self):
+        with patch("foreai.ollama._ollama_json", side_effect=AssertionError("called Ollama")):
+            result = coaching.analyze_shot({"launch_angle": 14, "spin_rate": 4500, "spin_axis": 0}, "Driver")
+        self.assertEqual(result["fault"], "The ball is spinning too much.")
 
-        result = coaching.analyze_shot(shot, "not-needed-for-good-range", "Driver")
-
-        self.assertTrue(result["good_range"])
-        self.assertEqual(result["fault"], "Already in a good range for your Driver.")
-        self.assertEqual(result["fix_type"], "tempo")
-        self.assertTrue(result["next_gain"])
-
-    def test_driver_outside_broad_range_goes_to_ollama(self):
-        shot = {
-            "ball_speed": 147.5,
-            "launch_angle": 14.3,
-            "spin_rate": 3250,
-            "spin_axis": 0,
-            "dynamic_loft": 16,
-            "angle_of_attack": 3,
-            "face_to_path": 0,
-            "club_speed": 99.2,
-            "carry_distance": 242,
-        }
-        expected = {"fault": "High spin", "good_range": False}
-
-        with patch("foreai.coaching.analyze_with_ollama", return_value=expected) as analyze:
-            result = coaching.analyze_shot(shot, "test-model", "Driver")
-
-        self.assertEqual(result, expected)
-        analyze.assert_called_once_with(shot, "test-model", "Driver")
+    def test_too_few_numbers_is_an_error(self):
+        with self.assertRaises(RuntimeError):
+            coaching.analyze_shot({"ball_speed": 100, "carry_distance": 150}, "7 Iron")
 
 
 class HttpTests(unittest.TestCase):

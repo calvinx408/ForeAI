@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 )
@@ -13,8 +14,11 @@ const (
 	notMeasured     = 99999.0
 	mpsToMph        = 2.23694
 	metersToYards   = 1.09361
+	metersToFeet    = 3.28084
 	deviceName      = "Uneekor VIEW"
 )
+
+var digitsOnly = regexp.MustCompile(`^[0-9]{1,9}$`)
 
 func measuredValue(data map[string]any, key string, convert func(float64) float64) *float64 {
 	value, ok := data[key].(float64)
@@ -59,6 +63,12 @@ func parseShotInfo(info map[string]any) Measurements {
 		"club_path":       measuredValue(data, "club_path", nil),
 		"club_speed":      measuredValue(data, "club_speed", func(v float64) float64 { return v * mpsToMph }),
 		"carry_distance":  measuredValue(data, "carry", func(v float64) float64 { return v * metersToYards }),
+		// Positive start direction and carry side are right of the target line.
+		"start_direction": measuredValue(data, "side_angle", nil),
+		"carry_side":      measuredValue(data, "carry_side", func(v float64) float64 { return v * metersToYards }),
+		"total_distance":  measuredValue(data, "total", func(v float64) float64 { return v * metersToYards }),
+		"apex":            measuredValue(data, "apex", func(v float64) float64 { return v * metersToFeet }),
+		"descent_angle":   measuredValue(data, "decent_angle", nil),
 	}
 }
 
@@ -163,7 +173,12 @@ func (w *Watcher) Run() {
 			if shot["dynamic_loft"] == nil || shot["face_to_path"] == nil {
 				estimates = estimateImpact(shot, club)
 			}
-			w.state.AddShot(shot, deviceName, model, club, estimates, nil)
+			var savedShot *string
+			if digitsOnly.MatchString(name) {
+				number := name
+				savedShot = &number
+			}
+			w.state.AddShot(shot, deviceName, model, club, estimates, nil, savedShot)
 			w.mu.Lock()
 			w.shotsFound++
 			w.lastShot = name

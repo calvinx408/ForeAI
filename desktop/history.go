@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,6 +45,42 @@ func titleCase(value string) string {
 	return strings.Join(words, " ")
 }
 
+var (
+	numberedClub = regexp.MustCompile(`^(WOOD|HYBRID|IRON)_?([0-9]+)$`)
+	loftedWedge  = regexp.MustCompile(`^WEDGE_([0-9]{2})$`)
+	namedWedges  = map[string]string{
+		"WEDGE_PITCHING": "Pitching Wedge", "WEDGE_GAP": "Gap Wedge",
+		"WEDGE_SAND": "Sand Wedge", "WEDGE_LOB": "Lob Wedge",
+	}
+)
+
+// appClubName is ForeAI's name for a VIEW club such as IRON7 or WEDGE_52, or a tidied name if it has none.
+func appClubName(name string) string {
+	text := strings.ToUpper(strings.TrimSpace(name))
+	if match := numberedClub.FindStringSubmatch(text); match != nil {
+		if club := match[2] + " " + titleCase(match[1]); clubs[club] {
+			return club
+		}
+		return titleCase(name)
+	}
+	if club, ok := namedWedges[text]; ok {
+		return club
+	}
+	if match := loftedWedge.FindStringSubmatch(text); match != nil {
+		loft, _ := strconv.Atoi(match[1])
+		switch {
+		case loft < 49:
+			return "Pitching Wedge"
+		case loft < 54:
+			return "Gap Wedge"
+		case loft < 58:
+			return "Sand Wedge"
+		}
+		return "Lob Wedge"
+	}
+	return titleCase(name)
+}
+
 func clubName(folder string) string {
 	data, err := os.ReadFile(filepath.Join(folder, proShotFileName))
 	if err != nil {
@@ -54,7 +91,7 @@ func clubName(folder string) string {
 		return ""
 	}
 	name, _ := info["ClubName"].(string)
-	return titleCase(name)
+	return appClubName(name)
 }
 
 // utcISO formats VIEW's local timestamp as UTC, the way the Python version did.

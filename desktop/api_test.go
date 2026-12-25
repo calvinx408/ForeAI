@@ -44,7 +44,7 @@ func TestSettingsSwitchesCoachingOff(t *testing.T) {
 func TestRecordedShotHasOffStatusWhenCoachingIsOff(t *testing.T) {
 	_, state := newTestAPI(t)
 	state.aiEnabled = false
-	record := state.AddShot(Measurements{"ball_speed": ptr(100)}, "Test", "m", "Driver", nil, nil)
+	record := state.AddShot(Measurements{"ball_speed": ptr(100)}, "Test", "m", "Driver", nil, nil, nil)
 	if record.Status != "off" {
 		t.Fatalf("status %q, want off", record.Status)
 	}

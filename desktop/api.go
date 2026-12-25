@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -24,8 +25,22 @@ var (
 	feedbackPath = regexp.MustCompile(`^/api/shots/([0-9a-f-]{36})/feedback$`)
 	askPath      = regexp.MustCompile(`^/api/shots/([0-9a-f-]{36})/ask$`)
 	historyPath  = regexp.MustCompile(`^/api/history/(\d+)/coach$`)
+	strikePath      = regexp.MustCompile(`^/api/strikes/([0-9]{1,9})$`)
+	strikePhotoPath = regexp.MustCompile(`^/api/strikes/([0-9]{1,9})/photo$`)
+	strikeFramePath = regexp.MustCompile(`^/api/strikes/([0-9]{1,9})/frames/([0-9]{1,2})$`)
 	sessionPath  = regexp.MustCompile(`^/api/sessions/([^/]+)/shots$`)
 )
+
+func sendStrikePhoto(w http.ResponseWriter, file string) {
+	contents, err := os.ReadFile(file)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "No impact photo for that shot.")
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "private, max-age=600")
+	_, _ = w.Write(contents)
+}
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	encoded, err := json.Marshal(body)
@@ -86,6 +101,14 @@ func (api *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			sessionID = match[1]
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"shots": sessionShots(api.shotDir, sessionID)})
+	case r.Method == http.MethodGet && strikePath.MatchString(path):
+		writeJSON(w, http.StatusOK, readStrike(api.shotDir, strikePath.FindStringSubmatch(path)[1]))
+	case r.Method == http.MethodGet && strikePhotoPath.MatchString(path):
+		sendStrikePhoto(w, filepath.Join(api.shotDir, strikePhotoPath.FindStringSubmatch(path)[1], strikePhotoFile))
+	case r.Method == http.MethodGet && strikeFramePath.MatchString(path):
+		match := strikeFramePath.FindStringSubmatch(path)
+		index, _ := strconv.Atoi(match[2])
+		sendStrikePhoto(w, filepath.Join(api.shotDir, match[1], fmt.Sprintf(strikeFramePattern, index)))
 	case r.Method == http.MethodPost && historyPath.MatchString(path):
 		api.coachSavedShot(w, historyPath.FindStringSubmatch(path)[1])
 	case r.Method == http.MethodPost && feedbackPath.MatchString(path):
@@ -185,7 +208,7 @@ func (api *API) postSettingsOrShot(w http.ResponseWriter, r *http.Request, path 
 		}
 		club = text
 	}
-	record := api.state.AddShot(shot, "Manual input", model, club, nil, impact)
+	record := api.state.AddShot(shot, "Manual input", model, club, nil, impact, nil)
 	writeJSON(w, http.StatusAccepted, map[string]any{"id": record.ID, "status": record.Status})
 }
 
@@ -321,7 +344,7 @@ func (api *API) coachSavedShot(w http.ResponseWriter, number string) {
 	if summary.Club != "" && clubs[summary.Club] {
 		club = summary.Club
 	}
-	record := api.state.AddShot(summary.Shot, fmt.Sprintf("Uneekor VIEW (saved shot %s)", number), defaultModel, club, nil, nil)
+	record := api.state.AddShot(summary.Shot, fmt.Sprintf("Uneekor VIEW (saved shot %s)", number), defaultModel, club, nil, nil, &number)
 	writeJSON(w, http.StatusAccepted, map[string]any{"id": record.ID, "status": record.Status})
 }
 

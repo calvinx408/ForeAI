@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from foreai.config import CLUB_CODES
 from foreai.uneekor import SHOT_FILE, parse_shot_info, usable
 
 PROSHOT_FILE = "ProShotInfo.json"
@@ -25,13 +27,33 @@ def _utc_iso(value: Any) -> str:
         return ""
 
 
+def app_club_name(name: str) -> str:
+    """ForeAI's name for a VIEW club such as IRON7 or WEDGE_52, or a tidied name if it has none."""
+    text = name.strip().upper()
+    match = re.fullmatch(r"(WOOD|HYBRID|IRON)_?(\d+)", text)
+    if match:
+        club = f"{match.group(2)} {match.group(1).title()}"
+        return club if club in CLUB_CODES else name.title()
+    named = {
+        "WEDGE_PITCHING": "Pitching Wedge", "WEDGE_GAP": "Gap Wedge",
+        "WEDGE_SAND": "Sand Wedge", "WEDGE_LOB": "Lob Wedge",
+    }
+    if text in named:
+        return named[text]
+    match = re.fullmatch(r"WEDGE_(\d{2})", text)
+    if match:
+        loft = int(match.group(1))
+        return ("Pitching" if loft < 49 else "Gap" if loft < 54 else "Sand" if loft < 58 else "Lob") + " Wedge"
+    return name.title()
+
+
 def _club_name(folder: Path) -> str:
     try:
         info = json.loads((folder / PROSHOT_FILE).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return ""
     name = info.get("ClubName") if isinstance(info, dict) else None
-    return name.title() if isinstance(name, str) else ""
+    return app_club_name(name) if isinstance(name, str) else ""
 
 
 def read_shot(folder: Path) -> dict[str, Any] | None:

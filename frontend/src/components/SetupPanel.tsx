@@ -52,7 +52,7 @@ export default function SetupPanel({
       )}
 
       <label className="field">
-        <span className="field-label">Ollama model</span>
+        <span className="field-label">Ollama model for questions</span>
         <select value={model} onChange={(event) => onModelChange(event.target.value)}>
           {!installed.includes(model) && (
             <option value={model}>{model} (not installed)</option>
@@ -65,7 +65,7 @@ export default function SetupPanel({
         </select>
       </label>
       <p className="muted small">
-        Not installed yet? Run <code>ollama pull {model || "qwen3:8b"}</code>.
+        Answers your questions about a shot. Coaching doesn't need it. Not installed yet? Run <code>ollama pull {model || "qwen3:8b"}</code>.
       </p>
 
       <fieldset className="field ai-toggle">
@@ -77,7 +77,7 @@ export default function SetupPanel({
             checked={aiEnabled}
             onChange={() => onAiChange(true)}
           />{" "}
-          On: send each shot to the coach
+          On: suggest one thing to work on for each shot
         </label>
         <label>
           <input
@@ -86,7 +86,7 @@ export default function SetupPanel({
             checked={!aiEnabled}
             onChange={() => onAiChange(false)}
           />{" "}
-          Off: show numbers only, no AI analysis
+          Off: show numbers only
         </label>
       </fieldset>
 
