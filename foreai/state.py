@@ -27,6 +27,7 @@ class AppState:
         club: str = "Driver",
         estimates: dict[str, float] | None = None,
         impact: dict[str, float] | None = None,
+        saved_shot: str | None = None,
     ) -> dict[str, Any]:
         record = {
             "id": str(uuid.uuid4()),
@@ -35,6 +36,7 @@ class AppState:
             "shot": shot,
             "estimates": estimates,
             "impact": impact,
+            "saved_shot": saved_shot,  # VIEW's shot folder name, for the strike photo.
             "received_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             "status": "analyzing" if self.ai_enabled else "off",
             "analysis": None,
@@ -74,6 +76,7 @@ class AppState:
             "shot": shot["shot"],
             "estimates": shot.get("estimates"),
             "impact": shot.get("impact"),
+            "saved_shot": shot.get("saved_shot"),
             "received_at": shot["received_at"],
             "status": shot["status"],
             "analysis": shot["analysis"],

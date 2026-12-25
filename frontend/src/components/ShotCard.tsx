@@ -3,6 +3,7 @@ import type { FeedbackInput, FixType, ShotRecord, ShotStatus } from "../types";
 import FeedbackControl from "./FeedbackControl";
 import ImpactFace from "./ImpactFace";
 import FollowUp from "./FollowUp";
+import StrikePanel from "./StrikePanel";
 
 const FIX_LABELS: Record<FixType, string> = {
   "tee height": "Tee height",
@@ -76,7 +77,7 @@ export default function ShotCard({ shot, onFeedback, onAsk }: ShotCardProps) {
             <div className="metric" key={key}>
               <dt>{label}</dt>
               <dd>
-                {numbers[key]}
+                {numbers[key]?.toFixed(2)}
                 <span className="unit">{unit}</span>
               </dd>
             </div>
@@ -90,6 +91,8 @@ export default function ShotCard({ shot, onFeedback, onAsk }: ShotCardProps) {
         </div>
       )}
 
+      {shot.saved_shot && <StrikePanel number={shot.saved_shot} />}
+
       {shot.estimates && (
         <div className="estimates">
           <p className="muted small">
@@ -99,14 +102,14 @@ export default function ShotCard({ shot, onFeedback, onAsk }: ShotCardProps) {
             <div className="metric">
               <dt>Spin loft (est.)</dt>
               <dd>
-                {shot.estimates.spin_loft.toFixed(1)}
+                {shot.estimates.spin_loft.toFixed(2)}
                 <span className="unit">°</span>
               </dd>
             </div>
             <div className="metric">
               <dt>Face to path (est.)</dt>
               <dd>
-                {shot.estimates.face_to_path.toFixed(1)}
+                {shot.estimates.face_to_path.toFixed(2)}
                 <span className="unit">°</span>
               </dd>
             </div>
@@ -122,7 +125,9 @@ export default function ShotCard({ shot, onFeedback, onAsk }: ShotCardProps) {
         />
       )}
 
-      {analysis && <FollowUp shotId={shot.id} turns={shot.followups} onAsk={onAsk} />}
+      {(analysis || status === "error") && (
+        <FollowUp shotId={shot.id} coached={analysis !== null} turns={shot.followups} onAsk={onAsk} />
+      )}
     </article>
   );
 }

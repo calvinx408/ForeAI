@@ -286,7 +286,11 @@ func (api *API) askAboutShot(w http.ResponseWriter, r *http.Request, id string) 
 		writeError(w, http.StatusNotFound, "That shot is no longer in the recent list.")
 		return
 	}
-	if context.Status != "complete" || context.Analysis == nil {
+	if context.Status == "off" {
+		writeError(w, http.StatusConflict, "Coaching was off for this shot, so it can't answer questions.")
+		return
+	}
+	if context.Status != "complete" && context.Status != "error" {
 		writeError(w, http.StatusConflict, "Wait for the coaching on this shot to finish first.")
 		return
 	}

@@ -50,6 +50,22 @@ describe("ShotCard", () => {
     expect(screen.getByText(/Move the ball one ball-width forward/)).toBeInTheDocument();
   });
 
+  it("still takes questions when coaching failed", () => {
+    render(
+      <ShotCard shot={makeShot({ status: "error", analysis: null, error: "Bad answer." })} onFeedback={noop} onAsk={noop} />,
+    );
+    expect(screen.getByLabelText("Your question about this shot")).toBeEnabled();
+    expect(screen.queryByText("Will this fix my shot?")).not.toBeInTheDocument();
+  });
+
+  it("shows measurements with two decimals", () => {
+    const shot = makeShot();
+    shot.shot.carry_distance = 155.753502249;
+    render(<ShotCard shot={shot} onFeedback={noop} onAsk={noop} />);
+    expect(screen.getByText("155.75")).toBeInTheDocument();
+    expect(screen.getByText("6100.00")).toBeInTheDocument();
+  });
+
   it("lists only the metrics the monitor reported", () => {
     render(<ShotCard shot={makeShot()} onFeedback={noop} onAsk={noop} />);
     expect(screen.getByText("Carry")).toBeInTheDocument();

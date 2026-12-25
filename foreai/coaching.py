@@ -32,6 +32,54 @@ COACHING_SCHEMA = {
     "required": ["fault", "cause", "fix_type", "fix", "good_range", "next_gain"],
 }
 
+# Used when a shot is already good and no model-specific marginal gain is usable.
+GOOD_RANGE_TEMPO_GAIN = {
+    "fix_type": "tempo",
+    "fix": (
+        "Make your transition from the top of the swing a little "
+        "smoother and quicker. Start the downswing by moving your hips "
+        "toward the target while your arms stay relaxed. Try swinging "
+        "to a balanced finish where you can hold your pose for three "
+        "seconds."
+    ),
+    "good_range": True,
+    "next_gain": (
+        "A small tempo improvement may add club speed without disturbing "
+        "your current launch and direction."
+    ),
+}
+
+VIOLATION_ONE_ACTION = "fix must contain exactly one action and no alternatives"
+VIOLATION_STAGNANT = "a good-range fix must change something, not maintain it"
+VIOLATION_NO_GAIN = "next_gain must name one marginal improvement"
+VIOLATION_GAIN_TYPE = "next_gain must match the selected fix_type"
+GOOD_RANGE_VIOLATIONS = {VIOLATION_STAGNANT, VIOLATION_NO_GAIN, VIOLATION_GAIN_TYPE}
+
+
+def _correction_prompt(violations: list[str]) -> str:
+    """Tell the model what was actually wrong, so retries can fix it."""
+    parts = ["Correct your previous answer and keep the same required JSON shape."]
+    if VIOLATION_ONE_ACTION in violations:
+        parts.append(
+            "Its fix contains more than one option or action, or is too brief "
+            "for a new golfer. Replace it with one action named in plain words, "
+            "followed by two or three short practical cues on the range. "
+            "Do not use the words 'or', 'either', or 'alternatively'. "
+            "Do not combine a clubface adjustment with a path, loft, tee, or "
+            "ball-position change."
+        )
+    if VIOLATION_STAGNANT in violations:
+        parts.append(
+            "The shot is already in a good range, so do not tell the golfer to "
+            "keep doing the same thing. In fix and next_gain, name one small "
+            "change to try next that could gain a little more, and do not use "
+            "the words 'maintain', 'keep current', 'continue current', or "
+            "'no change'."
+        )
+    parts.append("Fix every one of these problems: " + "; ".join(violations) + ".")
+    return " ".join(parts)
+
+
 def _driver_is_in_good_range(shot: dict[str, float | None]) -> bool:
     ball_speed = shot.get("ball_speed")
     club_speed = shot.get("club_speed")
@@ -73,19 +121,7 @@ def analyze_shot(
                 "Your ball speed, launch, spin, and direction numbers are all "
                 "in broadly useful driver ranges, so no major limiter stands out."
             ),
-            "fix_type": "tempo",
-            "fix": (
-                "Make your transition from the top of the swing a little "
-                "smoother and quicker. Start the downswing by moving your hips "
-                "toward the target while your arms stay relaxed. Try swinging "
-                "to a balanced finish where you can hold your pose for three "
-                "seconds."
-            ),
-            "good_range": True,
-            "next_gain": (
-                "A small tempo improvement may add club speed without disturbing "
-                "your current launch and direction."
-            ),
+            **GOOD_RANGE_TEMPO_GAIN,
         }
     return analyze_with_ollama(shot, model, club)
 
@@ -109,23 +145,7 @@ def analyze_with_ollama(
             messages.append(
                 {"role": "assistant", "content": previous_response}
             )
-            messages.append(
-                {
-                    "role": "user",
-                    "content": (
-                        "Correct your previous answer. Its fix contains more than "
-                        "one option or action, or is too brief for a new golfer. "
-                        "Replace it with one action named in plain words, followed "
-                        "by two or three short practical cues on the range. "
-                        "Do not use the words 'or', 'either', or 'alternatively'. "
-                        "Do not combine a clubface adjustment with a path, loft, "
-                        "tee, or ball-position change. Keep the same required JSON "
-                        "shape. Also address: "
-                        + "; ".join(previous_violations)
-                        + "."
-                    ),
-                }
-            )
+            messages.append({"role": "user", "content": _correction_prompt(previous_violations)})
         response = _ollama_json(
             "/api/chat",
             {
@@ -171,7 +191,7 @@ def analyze_with_ollama(
             or "alternatively" in fix
             or fix.count(".") > 4
         ):
-            violations.append("fix must contain exactly one action and no alternatives")
+            violations.append(VIOLATION_ONE_ACTION)
         category_terms = {
             "tee height": ("tee",),
             "ball position": ("ball",),
@@ -188,11 +208,11 @@ def analyze_with_ollama(
             stagnant_phrases = ("maintain", "keep current", "continue current", "no change")
             next_gain = result["next_gain"].lower()
             if not next_gain:
-                violations.append("next_gain must name one marginal improvement")
+                violations.append(VIOLATION_NO_GAIN)
             if any(phrase in fix or phrase in next_gain for phrase in stagnant_phrases):
-                violations.append("a good-range fix must change something, not maintain it")
+                violations.append(VIOLATION_STAGNANT)
             if not any(term in next_gain for term in category_terms):
-                violations.append("next_gain must match the selected fix_type")
+                violations.append(VIOLATION_GAIN_TYPE)
         elif "good range" in result["fault"].lower():
             violations.append("fault must not say good range when good_range is false")
         if not violations:
@@ -202,6 +222,14 @@ def analyze_with_ollama(
                 result["next_gain"] = ""
             return result
         if attempt == 2:
+            if result["good_range"] and set(violations) <= GOOD_RANGE_VIOLATIONS:
+                # The model agrees the shot is good but won't name a change;
+                # keep its diagnosis and give a safe marginal gain instead of failing.
+                return {
+                    "fault": f"Already in a good range for your {club}.",
+                    "cause": result["cause"],
+                    **GOOD_RANGE_TEMPO_GAIN,
+                }
             raise RuntimeError(
                 "Ollama could not produce an actionable coaching response: "
                 + "; ".join(violations)

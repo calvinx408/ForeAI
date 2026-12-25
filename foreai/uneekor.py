@@ -20,6 +20,7 @@ from foreai.state import AppState
 NOT_MEASURED = 99999
 MPS_TO_MPH = 2.23694
 METERS_TO_YARDS = 1.09361
+METERS_TO_FEET = 3.28084
 DEVICE_NAME = "Uneekor VIEW"
 SHOT_FILE = "shotinfo_ai.json"
 GIVE_UP_AFTER_SECONDS = 30.0
@@ -45,8 +46,9 @@ def parse_shot_info(info: dict[str, Any]) -> dict[str, float | None] | None:
 
     back_spin = _measured(data, "back_spin")
     side_spin = _measured(data, "side_spin")
-    total_spin = _measured(data, "total")
-    if total_spin is None and back_spin is not None and side_spin is not None:
+    # VIEW's "total" field is total distance in meters, not total spin.
+    total_spin = None
+    if back_spin is not None and side_spin is not None:
         total_spin = math.hypot(back_spin, side_spin)
     spin_axis = None
     if back_spin is not None and side_spin is not None and (back_spin or side_spin):
@@ -65,6 +67,12 @@ def parse_shot_info(info: dict[str, Any]) -> dict[str, float | None] | None:
         "club_path": _measured(data, "club_path"),
         "club_speed": _measured(data, "club_speed", lambda v: v * MPS_TO_MPH),
         "carry_distance": _measured(data, "carry", lambda v: v * METERS_TO_YARDS),
+        # Positive start direction and carry side are right of the target line.
+        "start_direction": _measured(data, "side_angle"),
+        "carry_side": _measured(data, "carry_side", lambda v: v * METERS_TO_YARDS),
+        "total_distance": _measured(data, "total", lambda v: v * METERS_TO_YARDS),
+        "apex": _measured(data, "apex", lambda v: v * METERS_TO_FEET),
+        "descent_angle": _measured(data, "decent_angle"),
     }
 
 
@@ -131,7 +139,8 @@ class ShotFolderWatcher(threading.Thread):
                 if shot.get("dynamic_loft") is None or shot.get("face_to_path") is None:
                     estimates = estimate_impact(shot, club)
                 self.state.add_shot(
-                    shot, device=DEVICE_NAME, model=model, club=club, estimates=estimates
+                    shot, device=DEVICE_NAME, model=model, club=club, estimates=estimates,
+                    saved_shot=name if name.isdigit() else None,
                 )
                 self.shots_found += 1
                 self.last_shot = name

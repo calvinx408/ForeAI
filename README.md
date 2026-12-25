@@ -112,6 +112,16 @@ For a shot without measured dynamic loft or face to path (the LITE case), ForeAI
 
 The estimate uses the standard impact-to-launch relations from Dave Tutelman's [3D launch model](https://www.tutelman.com/golf/ballflight/3dlaunch2.php), reimplemented in `foreai/impact_estimate.py` and `desktop/impact.go`. The model's loft is what it calls spin loft, so the label says spin loft. The constant 160 in the model has no units stated on the page. Check the estimates against a monitor that measures spin loft before relying on them.
 
+### Strike height for irons and wedges (experimental)
+
+![Strike height panel with the impact photo](docs/strike-height.png)
+
+For iron and wedge shots, ForeAI reads VIEW's impact photo and says whether the strike was higher, lower, or about usual compared with your other shots with that club. It can also replay VIEW's high-speed frames in slow motion.
+
+- **Not validated:** it hasn't been checked against real strike marks. Heel or toe isn't known, so the club-face picture shows a band, not a dot. It's never sent to the coach.
+- **Needs numpy and Pillow:** `pip install numpy pillow`. Without them the rest of ForeAI still works.
+- **Browser version only:** the desktop app doesn't have this panel yet.
+
 ### Impact location (club-face picture)
 
 Each shot card can show where the ball struck the face: a club-face picture with a dot. The picture is `frontend/src/assets/club-face.png`, a crop of an Uneekor VIEW screenshot. The build copies it into `static/assets/`. The dot is placed by the vertical and horizontal offsets in millimetres from the sweet spot. Positive vertical is high, and positive horizontal is toward the toe.

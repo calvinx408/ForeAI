@@ -72,11 +72,15 @@ func answerFollowup(context followupContext, question string) (string, error) {
 		history = history[len(history)-maxHistoryTurns:]
 	}
 	shotText, _ := json.Marshal(withClub(context.Club, context.Shot))
-	coachingText, _ := json.Marshal(context.Analysis)
+	coaching := "No coaching was given for this shot. Answer from the shot data alone."
+	if context.Analysis != nil {
+		coachingText, _ := json.Marshal(context.Analysis)
+		coaching = fmt.Sprintf("Coaching already given: %s", coachingText)
+	}
 
 	messages := []map[string]string{
 		{"role": "system", "content": followupSystemPrompt},
-		{"role": "user", "content": fmt.Sprintf("Shot data: %s\nCoaching already given: %s", shotText, coachingText)},
+		{"role": "user", "content": fmt.Sprintf("Shot data: %s\n%s", shotText, coaching)},
 		{"role": "assistant", "content": "Understood. What would you like to know about this shot?"},
 	}
 	for _, turn := range history {

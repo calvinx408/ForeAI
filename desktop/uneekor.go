@@ -36,8 +36,9 @@ func parseShotInfo(info map[string]any) Measurements {
 	}
 	backSpin := measuredValue(data, "back_spin", nil)
 	sideSpin := measuredValue(data, "side_spin", nil)
-	totalSpin := measuredValue(data, "total", nil)
-	if totalSpin == nil && backSpin != nil && sideSpin != nil {
+	// VIEW's "total" field is total distance in meters, not total spin.
+	var totalSpin *float64
+	if backSpin != nil && sideSpin != nil {
 		total := math.Hypot(*backSpin, *sideSpin)
 		totalSpin = &total
 	}

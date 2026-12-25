@@ -20,7 +20,7 @@ from foreai.config import (
     MAX_REQUEST_BYTES,
     WEB_ROOT,
 )
-from foreai import history
+from foreai import history, strike
 from foreai.feedback import append_feedback_log, validate_feedback
 from foreai.ollama import _ollama_json, answer_followup
 from foreai.shots import ShotDataError, normalize_shot
@@ -51,6 +51,9 @@ SHOT_FEEDBACK_PATH = re.compile(r"/api/shots/([0-9a-f-]{36})/feedback")
 SHOT_ASK_PATH = re.compile(r"/api/shots/([0-9a-f-]{36})/ask")
 HISTORY_COACH_PATH = re.compile(r"/api/history/(\d+)/coach")
 SESSION_SHOTS_PATH = re.compile(r"/api/sessions/([^/]+)/shots")
+STRIKE_PATH = re.compile(r"/api/strikes/([0-9]{1,9})")
+STRIKE_FRAME_PATH = re.compile(r"/api/strikes/([0-9]{1,9})/frames/([0-9]{1,2})")
+STRIKE_PHOTO_PATH = re.compile(r"/api/strikes/([0-9]{1,9})/photo")
 
 class ForeAIRequestHandler(BaseHTTPRequestHandler):
     state: AppState
@@ -110,6 +113,19 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
             session_id = unquote(session_match.group(1))
             self._send_json(200, {"shots": history.session_shots(self.shot_dir, session_id)})
             return
+        strike_match = STRIKE_PATH.fullmatch(self.path)
+        if strike_match:
+            self._send_json(200, strike.read_strike(self.shot_dir, strike_match.group(1)))
+            return
+        photo_match = STRIKE_PHOTO_PATH.fullmatch(self.path)
+        if photo_match:
+            self._send_strike_photo(photo_match.group(1), strike.PHOTO_FILE)
+            return
+        frame_match = STRIKE_FRAME_PATH.fullmatch(self.path)
+        if frame_match:
+            name = strike.FRAME_PATTERN.format(int(frame_match.group(2)))
+            self._send_strike_photo(frame_match.group(1), name)
+            return
         if self.path.startswith("/assets/"):
             self._send_asset(self.path[len("/assets/"):])
             return
@@ -139,6 +155,19 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(contents)))
         self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(contents)
+
+    def _send_strike_photo(self, number: str, name: str) -> None:
+        try:
+            contents = (self.shot_dir / number / name).read_bytes()
+        except OSError:
+            self._send_json(404, {"error": "No impact photo for that shot."})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(contents)))
+        self.send_header("Cache-Control", "private, max-age=600")
         self.end_headers()
         self.wfile.write(contents)
 
@@ -194,7 +223,10 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
         if context is None:
             self._send_json(404, {"error": "That shot is no longer in the recent list."})
             return
-        if context["status"] != "complete" or not context["analysis"]:
+        if context["status"] == "off":
+            self._send_json(409, {"error": "Coaching was off for this shot, so it can't answer questions."})
+            return
+        if context["status"] not in ("complete", "error"):
             self._send_json(409, {"error": "Wait for the coaching on this shot to finish first."})
             return
         try:
@@ -225,6 +257,7 @@ class ForeAIRequestHandler(BaseHTTPRequestHandler):
             device=f"Uneekor VIEW (saved shot {number})",
             model=DEFAULT_MODEL,
             club=club,
+            saved_shot=number,
         )
         self._send_json(202, {"id": record["id"], "status": record["status"]})
 

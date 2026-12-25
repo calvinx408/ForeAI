@@ -18,7 +18,10 @@ SAMPLE = {
         "club_path": -2.4,
         "club_attack_angle": 1.3,
         "carry": 12.93,
-        "total": 2805.0,
+        "total": 14.2,
+        "carry_side": 1.5,
+        "apex": 4.0,
+        "decent_angle": 38.5,
         "assurance_ball_speed": 95,
         "face_angle": 99999,
         "loft": 99999,
@@ -40,7 +43,15 @@ class ParseShotInfoTests(unittest.TestCase):
         self.assertEqual(shot["launch_angle"], 14.2)
         self.assertEqual(shot["angle_of_attack"], 1.3)
         self.assertEqual(shot["club_path"], -2.4)
-        self.assertEqual(shot["spin_rate"], 2805.0)
+        self.assertAlmostEqual(shot["spin_rate"], (2800.0**2 + 150.0**2) ** 0.5, places=3)
+
+    def test_total_is_distance_and_direction_fields_are_read(self):
+        shot = uneekor.parse_shot_info(SAMPLE)
+        self.assertAlmostEqual(shot["total_distance"], 14.2 * 1.09361, places=3)
+        self.assertEqual(shot["start_direction"], -1.1)
+        self.assertAlmostEqual(shot["carry_side"], 1.5 * 1.09361, places=3)
+        self.assertAlmostEqual(shot["apex"], 4.0 * 3.28084, places=3)
+        self.assertEqual(shot["descent_angle"], 38.5)
         self.assertIsNotNone(shot["spin_axis"])
 
     def test_not_measured_values_become_null(self):
