@@ -1,4 +1,4 @@
-// Shapes returned by app.py. Keep these in sync with the Python side:
+// Shapes returned by the Go API (desktop/). Keep these in sync with it:
 // ShotRecord  <- AppState._public()
 // Analysis    <- COACHING_SCHEMA
 // Feedback    <- validate_feedback()

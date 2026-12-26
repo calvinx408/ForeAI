@@ -39,7 +39,7 @@ var gsProFields = map[string]gsProField{
 	"carry_distance":  {"ball", []string{"CarryDistance"}},
 }
 
-// shotFields is the order fields are read in; it matches the Python version's field list.
+// shotFields is the order fields are read in.
 var shotFields = []string{
 	"ball_speed", "launch_angle", "spin_rate", "spin_axis", "dynamic_loft",
 	"angle_of_attack", "face_to_path", "club_speed", "carry_distance",

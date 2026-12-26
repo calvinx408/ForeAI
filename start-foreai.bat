@@ -1,15 +1,19 @@
 @echo off
-rem Starts ForeAI for Uneekor VIEW on this PC and opens the coach page.
-rem Keep Uneekor VIEW open. Page: http://127.0.0.1:8765
+rem Starts ForeAI on this PC. Keep Uneekor VIEW open while you hit shots.
 cd /d "%~dp0"
 
-where python >nul 2>nul
-if errorlevel 1 (
-  echo Python was not found. Install Python 3.10 or newer, then try again.
-  pause
-  exit /b 1
+set "EXE=desktop\build\bin\ForeAI.exe"
+if not exist "%EXE%" (
+  where wails >nul 2>nul
+  if errorlevel 1 (
+    echo ForeAI has not been built, and the Wails tool was not found.
+    echo Install Go, then run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+    pause
+    exit /b 1
+  )
+  pushd desktop
+  wails build
+  popd
 )
 
-start "ForeAI server" cmd /k python app.py
-timeout /t 3 /nobreak >nul
-start "" http://127.0.0.1:8765
+start "" "%EXE%"

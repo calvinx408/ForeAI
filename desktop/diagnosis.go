@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// Coaching from fixed golf rules. foreai/diagnosis.py is the same code in Python and explains the
-// choices; tests/diagnosis_cases.json checks that both give the same answers. Directions assume a
+// Coaching from fixed golf rules. The choices are explained in the code and checked against
+// testdata/diagnosis_cases.json. Directions assume a
 // right-handed golfer, and positive values are to the right.
 
 type clubRange struct{ launchLow, launchHigh, spinLow, spinHigh, smashLow float64 }

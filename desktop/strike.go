@@ -18,7 +18,7 @@ import (
 )
 
 // Experimental: how high on the face an iron or wedge met the ball, from VIEW's impact photo.
-// foreai/strike.py is the same method in Python and explains it. Not checked against real strike
+// Not checked against real strike
 // marks, so it only reports higher, lower, or about usual, and never reaches the coaching.
 
 const (
@@ -95,7 +95,7 @@ func loadUpright(path string) (grid, error) {
 }
 
 // blur smooths by a sigma of 1.2 the way Pillow does, with three small passes each way that round
-// to whole levels, so this gives the same readings as the Python version.
+// to whole levels, which keeps the readings steady.
 func blur(g grid) grid {
 	const variance = 1.2 * 1.2 / 3
 	const reach = variance / (2 * (1 - variance)) // Share of each neighbour that a pass takes in.

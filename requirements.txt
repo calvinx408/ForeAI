@@ -1,3 +1,0 @@
-# Optional: only the strike height panel needs these.
-numpy
-pillow

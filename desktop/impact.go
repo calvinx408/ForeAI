@@ -3,7 +3,7 @@ package main
 import "math"
 
 // This estimates spin loft and face-to-path from launch data, for monitors that don't measure them.
-// It is an estimate, not a measurement. See foreai/impact_estimate.py for the same method in Python.
+// It is an estimate, not a measurement.
 
 const (
 	spinConstant      = 160.0

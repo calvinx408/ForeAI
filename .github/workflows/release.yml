@@ -32,7 +32,6 @@ jobs:
         working-directory: desktop
         shell: bash
         run: |
-          powershell -ExecutionPolicy Bypass -File sync-frontend.ps1
           go test ./...
           go build -trimpath -tags desktop,production -ldflags "-w -s -H windowsgui" -o build/bin/ForeAI.exe .
       - name: Create the draft release
