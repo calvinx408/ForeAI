@@ -1,0 +1,60 @@
+# Runs on every merge to main. Builds ForeAI.exe and replaces the "main-latest" pre-release
+# with it, so the newest build is always one click away on the Releases page.
+# This is not a tagged release. Version tags still go through release.yml.
+name: Main build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: main-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - name: Build the interface
+        working-directory: frontend
+        shell: bash
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Test and build ForeAI.exe
+        working-directory: desktop
+        shell: bash
+        run: |
+          go test ./...
+          go build -trimpath -tags desktop,production -ldflags "-w -s -H windowsgui" -o build/bin/ForeAI.exe .
+      - name: Replace the main-latest pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          cp desktop/build/bin/ForeAI.exe .
+          sha256sum ForeAI.exe > ForeAI.exe.sha256
+          gh release delete main-latest --yes --cleanup-tag || true
+          gh release create main-latest ForeAI.exe ForeAI.exe.sha256 \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Latest build from main" \
+            --notes "Built automatically from commit ${GITHUB_SHA:0:7} on main. This is not a tagged release."
+      - name: Keep the exe in the Actions run too
+        uses: actions/upload-artifact@v4
+        with:
+          name: ForeAI-main
+          path: desktop/build/bin/ForeAI.exe
