@@ -177,8 +177,6 @@ function message(strike: StrikeResponse): string {
       return `Needs more shots with this club to compare (${strike.compared ?? 0} so far).`;
     case "no_photo":
       return "No impact photo for this shot.";
-    case "unavailable":
-      return "Install numpy and Pillow to turn this on.";
     default:
       return "Couldn't read the club clearly in this photo.";
   }

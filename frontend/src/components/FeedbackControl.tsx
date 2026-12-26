@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import type { Feedback, FeedbackInput, FeedbackReason } from "../types";
 
-// Reason labels must match FEEDBACK_REASONS in app.py.
+// Reason labels must match feedbackReasons in desktop/feedback.go.
 const REASONS: ReadonlyArray<[FeedbackReason, string]> = [
   ["fault_wrong", "The fault is wrong"],
   ["cause_unclear", "The cause doesn't fit my swing"],

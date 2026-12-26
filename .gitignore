@@ -2,5 +2,4 @@ __pycache__/
 feedback.jsonl
 frontend/node_modules/
 desktop/build/
-desktop/frontend/dist/
 check-report.txt

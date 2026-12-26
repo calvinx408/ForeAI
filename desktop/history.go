@@ -32,7 +32,7 @@ var (
 	historyCache     = map[string]cachedSummary{}
 )
 
-// titleCase matches Python's str.title for club names such as "DRIVER" -> "Driver".
+// titleCase capitalises club names such as "DRIVER" -> "Driver".
 func titleCase(value string) string {
 	words := strings.Fields(value)
 	for i, word := range words {
@@ -94,7 +94,7 @@ func clubName(folder string) string {
 	return appClubName(name)
 }
 
-// utcISO formats VIEW's local timestamp as UTC, the way the Python version did.
+// utcISO formats VIEW's local timestamp as UTC.
 func utcISO(value any) string {
 	text, ok := value.(string)
 	if !ok {

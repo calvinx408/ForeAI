@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// The Python version runs the same cases, so both must give the same words.
+// These cases fix the words the coach gives for known shots.
 func TestDiagnosisMatchesTheSharedCases(t *testing.T) {
-	data, err := os.ReadFile("../tests/diagnosis_cases.json")
+	data, err := os.ReadFile("testdata/diagnosis_cases.json")
 	if err != nil {
 		t.Fatal(err)
 	}
