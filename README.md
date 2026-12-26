@@ -1,5 +1,8 @@
 # ForeAI — local golf swing coach for Uneekor
 
+[![Tests](https://github.com/calvinx408/ForeAI/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/calvinx408/ForeAI/actions/workflows/test.yml)
+[![Main build](https://github.com/calvinx408/ForeAI/actions/workflows/main-build.yml/badge.svg?branch=main)](https://github.com/calvinx408/ForeAI/actions/workflows/main-build.yml)
+
 ForeAI watches the shot folder that Uneekor VIEW writes on your PC. When a shot is saved, ForeAI reads its numbers, uses fixed golf rules to pick the one thing most worth working on, and shows it right away. You can also ask questions about a shot, which a model running on your own PC answers. Nothing is sent to a cloud service.
 
 It works with the Uneekor EYE MINI and EYE MINI LITE through Uneekor VIEW. You don't export anything or type shot numbers.
