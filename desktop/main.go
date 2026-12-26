@@ -22,6 +22,13 @@ import (
 var frontendAssets embed.FS
 
 func main() {
+	// The release build has no console, so send log output to a file.
+	if logFile, err := os.OpenFile(appLogPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		log.SetOutput(logFile)
+		defer logFile.Close()
+	}
+	log.Printf("ForeAI starting")
+
 	state := NewAppState()
 	watcher := NewWatcher(state, shotDir)
 	go watcher.Run()

@@ -18,7 +18,7 @@ ForeAI is an independent project. It isn't affiliated with or endorsed by Uneeko
 
 ## Start
 
-Double-click `start-foreai.bat`. It starts `desktop\build\bin\ForeAI.exe`. If the exe isn't built yet, the script builds it with Wails when the Wails CLI is installed, and otherwise prints install instructions.
+Double-click `ForeAI.exe`. Download it from the Releases page, or build it yourself (see Build below).
 
 Before the first question about a shot:
 
@@ -66,6 +66,30 @@ The **Coaching** choice in the Setup panel turns coaching on or off:
 - **Off:** shots still show their numbers, marked "Coaching off". Test shots still record, without coaching.
 
 The choice is remembered in the window and kept by the app while it runs.
+
+## How it works
+
+```mermaid
+flowchart LR
+  VIEW["Uneekor VIEW saves each shot<br/>to ShotData as shotinfo_ai.json"] --> WATCH["Watcher in uneekor.go<br/>checks the folder every second"]
+  TEST["Test a shot panel<br/>JSON with optional impact"] --> API["Go HTTP routes in api.go"]
+  WATCH --> EST["Estimate missing spin loft<br/>and face to path in impact.go"]
+  EST --> STATE["AppState in state.go<br/>recent shots, status, feedback"]
+  API --> STATE
+  STATE --> ONOFF{"Coaching on?"}
+  ONOFF -- "yes" --> RULES["Golf rules in diagnosis.go<br/>one fault per shot"]
+  ONOFF -- "no" --> OFF["Shot shows numbers only<br/>marked Coaching off"]
+  RULES --> STATE
+  OFF --> STATE
+  STATE --> UI["React screens<br/>in the app window"]
+  UI -- "Ask about this shot" --> API
+  API --> OLLAMA["Ollama on 127.0.0.1:11434<br/>answers questions only"]
+  UI -- "Was this useful?" --> FEED[("feedback.jsonl<br/>in AppData")]
+  WATCH -.-> LOG[("foreai.log<br/>in AppData")]
+```
+
+- Coaching comes only from the golf rules. Ollama never writes the coaching, only the answers to your questions.
+- Nothing leaves the PC. The only network call is to the local Ollama server.
 
 ## How coaching works
 
@@ -164,6 +188,25 @@ Each coached shot has two tools below the coaching:
 ## Test a shot without VIEW
 
 The **Test a shot** panel accepts shot data as JSON, using ForeAI field names. It's useful for checking that coaching works when VIEW isn't running, and it records the shot even when Coaching is off. Add an optional `"impact"` object to show the club-face picture. It's the only manual input, and nothing else depends on it.
+
+## Logs and debugging
+
+The release exe has no console window, so the app writes its log to a file:
+
+```
+%APPDATA%\ForeAI\foreai.log
+```
+
+That's `C:\Users\<you>\AppData\Roaming\ForeAI\foreai.log`. Open it in Notepad. Each launch starts with a `ForeAI starting` line, and errors from the Go side are logged there. Feedback is saved in the same folder, in `feedback.jsonl`.
+
+To see the window's own errors, run the app in browser mode and open the page in Edge or Chrome, where F12 works:
+
+```powershell
+$env:FOREAI_HTTP = "127.0.0.1:8765"
+.\desktop\build\bin\ForeAI.exe
+```
+
+Then open <http://127.0.0.1:8765>.
 
 ## Project layout
 

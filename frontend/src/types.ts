@@ -1,8 +1,8 @@
 // Shapes returned by the Go API (desktop/). Keep these in sync with it:
-// ShotRecord  <- AppState._public()
-// Analysis    <- COACHING_SCHEMA
-// Feedback    <- validate_feedback()
-// Turn        <- _handle_followup()
+// ShotRecord  <- desktop/state.go Record
+// Analysis    <- coaching built in desktop/diagnosis.go
+// Feedback    <- desktop/feedback.go validateFeedback
+// Turn        <- desktop/state.go AddFollowup
 
 export type Club = string;
 
@@ -92,7 +92,7 @@ export interface ShotRecord {
   followups: Turn[];
 }
 
-// foreai/strike.py read_strike(). Photo positions are in upright photo pixels.
+// desktop/strike.go readStrike(). Photo positions are in upright photo pixels.
 export interface StrikeResponse {
   status: "ok" | "few_shots" | "unclear" | "no_photo" | "unavailable" | "unsupported";
   club?: string;
